@@ -52,12 +52,20 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
         difficulty
       });
       setDrafts((data.draftQuestions || []).map((q, i) => ({ ...q, _draftId: `${Date.now()}_${i}` })));
-      toast.success(`Generated ${data.draftQuestions?.length || 0} draft questions!`);
+      if (data.partial) {
+        toast(
+          `Only ${data.returnedCount} of ${data.requestedCount} requested drafts passed validation.`,
+          { icon: '⚠️' }
+        );
+      } else {
+        toast.success(`Generated ${data.draftQuestions?.length || 0} draft questions!`);
+      }
     } catch (err) {
       const friendly = {
         AI_UNAVAILABLE: 'AI credentials (AI_API_KEY / AI_MODEL) are not configured on the server.',
         PDF_NO_TEXT: 'No extractable text found in that PDF (scanned PDFs are unsupported).',
         PDF_UNREADABLE: 'Could not read this PDF file.',
+        AI_INVALID_OUTPUT: 'AI returned drafts that failed validation. Try fewer questions or different types.',
         AI_GENERATION_FAILED: 'AI returned invalid drafts or timed out. Try fewer questions.'
       };
       const msg = friendly[err.code] || err.message;
