@@ -42,3 +42,10 @@ The server remains a single active game owner. Multiple instance failover and re
 Both builds and 32 automated tests passed. The production demo served the compiled UI, client deep links, and the JSON API. A 300-player test against temporary MongoDB acknowledged all 300 last-second answers. Individual join latency was 829 ms p95, the full join batch took 5.225 s, and acknowledgement latency was 173 ms p95. Report pagination retained the game totals and CSV included all 300 players. These timings measure the single-machine demo.
 
 The PS04 PDF passed real text extraction and draft validation with a test provider response. Live outbound AI, Cloudinary, Atlas, and public deployment remain environment-dependent checks.
+
+## Demo recording sequence
+
+1. Create a quiz from a topic in the AI drawer, review the drafts, and save. See [sample inputs](../PROMPTS.md).
+2. Host the quiz and show three players joining from phones using the PIN or QR code. Use a deployment URL reachable from those phones.
+3. Play a round, refresh a player's browser mid-game, and show that the player rejoins with their nickname and score.
+4. Show results, the leaderboard and the podium. Open the completed report, sort the player table, and download the CSV.

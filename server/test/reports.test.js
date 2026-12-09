@@ -10,14 +10,19 @@ test('speed, streak and server RTT compensation match PS04 examples', () => {
   assert.equal(elapsed, 4200);
   assert.deepEqual(grade(q, { optionIds: ['a'] }, elapsed, 0), { correct: true, points: 895, streak: 1 });
   assert.equal(grade(q, { optionIds: ['a'] }, elapsed, 1).points, 995);
+  assert.equal(compensatedResponseMs({
+    receivedAt: 1400, releasedAt: 1000, pausedMs: 0, rttMs: 1000, limitMs: 20000
+  }), 0);
   assert.deepEqual(grade({ ...q, type: 'POLL' }, { optionIds: ['a'] }, elapsed, 2),
     { correct: null, points: 0, streak: 2 });
 });
 
 test('report totals and CSV include the full game when the player table is paginated', async () => {
   const db = createFakeDb();
-  const game = { _id: 'g', status: 'ENDED', title: 'Space', finalIndices: [0, 1],
+  const game = { _id: 'g', hostId: 'h', status: 'ENDED', title: 'Space', finalIndices: [0, 1],
+    startedAt: new Date('2026-01-01T00:00:00Z'), endedAt: new Date('2026-01-01T00:01:15Z'),
     quizSnapshot: [{ text: 'Question' }, { text: 'Poll' }] };
+  await db.collection('users').insertOne({ _id: 'h', name: 'Demo Host' });
   const players = db.collection('players');
   await players.insertOne({ _id: 'p1', gameId: 'g', nickname: '=unsafe', score: 895, rank: 1, streak: 1 });
   await players.insertOne({ _id: 'p2', gameId: 'g', nickname: 'Second', score: 0, rank: 2, streak: 0 });
@@ -28,6 +33,8 @@ test('report totals and CSV include the full game when the player table is pagin
   await db.collection('rounds').insertOne({ _id: 'r2', gameId: 'g', index: 1,
     results: [{ playerId: 'p1', correct: null, responseMs: 2000 }] });
   const page = await report(db, game, { page: 2, limit: 1, sort: '-score' });
+  assert.equal(page.hostName, 'Demo Host');
+  assert.equal(page.durationSec, 75);
   assert.equal(page.players[0].nickname, 'Second');
   assert.deepEqual(page.playerPagination, { page: 2, limit: 1, total: 2, totalPages: 2 });
   assert.equal(page.summary.avgAccuracy, 50);

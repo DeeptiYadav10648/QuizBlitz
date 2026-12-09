@@ -5,7 +5,7 @@
 > **A real-time multiplayer quiz platform supporting 300+ concurrent players with AI-powered question generation, server-authoritative scoring, and live leaderboards.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.12-brightgreen)](https://nodejs.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-4EA94B?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 [![React](https://img.shields.io/badge/React-18+-61DAFB?logo=react&logoColor=white)](https://reactjs.org/)
 [![Socket.io](https://img.shields.io/badge/Socket.io-black?logo=socket.io)](https://socket.io/)
@@ -186,7 +186,7 @@ This project tackles hard real-time problems:
 - **canvas-confetti** for podium effects
 
 ### Backend
-- **Node.js 18+** with **Express.js**
+- **Node.js 22.12+** with **Express.js**
 - **Socket.io** for WebSocket management
 - **MongoDB** with **Mongoose** ODM
 - **Redis** (optional for P1, recommended for scaling)
@@ -211,124 +211,16 @@ This project tackles hard real-time problems:
 
 ## 🚀 Getting Started
 
-### Prerequisites
+See [SETUP.md](SETUP.md) for installation, Atlas configuration, and the seeded demo.
 
-- **Node.js** ≥ 18.0.0
-- **npm** or **yarn**
-- **MongoDB** (local or Atlas account)
-- **Redis** (optional for P1; can use in-memory for development)
-- **Git**
-
-### Installation
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/DeeptiYadav10648/QuizBlitz.git
-   cd QuizBlitz
-   ```
-
-2. **Install backend dependencies:**
-   ```bash
-   cd server
-   npm install
-   ```
-
-3. **Install frontend dependencies:**
-   ```bash
-   cd ../client
-   npm install
-   ```
-
-### Environment Variables
-
-#### Backend (`server/.env`)
-
-Create a `.env` file in the `server` directory. Use `.env.example` as a template:
-
-```env
-# Server
-PORT=5000
-NODE_ENV=development
-CLIENT_URL=http://localhost:5173
-
-# Database
-MONGO_URI=mongodb://localhost:27017/quizblitz
-# Or MongoDB Atlas:
-# MONGO_URI=mongodb+srv://user:password@cluster.mongodb.net/quizblitz
-
-# Redis (optional for P0)
-REDIS_URL=redis://localhost:6379
-# Or Upstash:
-# REDIS_URL=redis://default:password@redis-host:6379
-
-# Authentication
-JWT_SECRET=your-secret-key-min-32-characters-change-this
-JWT_EXPIRES_IN=7d
-
-# AI Provider (choose one)
-AI_PROVIDER=gemini
-GEMINI_API_KEY=your-gemini-api-key
-# OPENAI_API_KEY=your-openai-api-key
-# GROQ_API_KEY=your-groq-api-key
-
-# File Upload
-CLOUDINARY_URL=cloudinary://api_key:api_secret@cloud_name
-
-# Game Config
-ANSWER_GRACE_MS=500
-MAX_PLAYERS_PER_GAME=300
+```sh
+npm ci
+npm run setup
+npm run dev
 ```
 
-#### Frontend (`client/.env`)
+Configure the backend using [server/.env.example](server/.env.example) before running the development servers. The client runs on port 5173, the API on port 5000, and the database readiness endpoint is [GET /api/v1/health/ready](http://localhost:5000/api/v1/health/ready).
 
-Create a `.env` file in the `client` directory:
-
-```env
-VITE_API_URL=http://localhost:5000
-VITE_SOCKET_URL=http://localhost:5000
-```
-
-### Running Locally
-
-#### Option 1: Run Both Servers Separately
-
-**Terminal 1 - Backend:**
-```bash
-cd server
-npm run seed    # Seed database with demo data (optional)
-npm run dev     # Start backend on http://localhost:5000
-```
-
-**Terminal 2 - Frontend:**
-```bash
-cd client
-npm run dev     # Start frontend on http://localhost:5173
-```
-
-#### Option 2: Run Concurrently (Root Package Script)
-
-```bash
-npm install         # Install concurrently in root
-npm run dev         # Starts both backend and frontend
-```
-
-#### Access the Application
-
-- **Frontend**: http://localhost:5173
-- **Backend API**: http://localhost:5000/api/v1
-- **Health Check**: http://localhost:5000/health
-
-#### Demo Credentials (After Seeding)
-
-```
-Host Account:
-Email: teacher@demo.com
-Password: Teacher@123
-
-Admin Account:
-Email: admin@demo.com
-Password: Admin@123
-```
 
 ---
 
@@ -617,41 +509,22 @@ artillery run loadtest/artillery-config.yml
 
 ## 🚢 Deployment
 
-### Backend (Render / Railway)
+### Single-origin deployment
 
-1. **Connect GitHub Repo**
-2. **Set Environment Variables** (all from `.env.example`)
-3. **Configure:**
-   - Build Command: `npm install`
-   - Start Command: `npm start`
-   - Enable WebSocket support
+Connect the repository to a Node.js hosting service and configure it to build from the repository root.
 
-4. **Deploy**: Auto-deploy on push to `main`
+```sh
+npm ci && npm run setup && npm run build
+```
 
-### Frontend (Vercel / Netlify)
+Use `npm start` as the start command. Set `CLIENT_URL` to the service's public origin and configure `HOST=0.0.0.0`, `MONGO_URI`, `MONGO_DB`, and `JWT_SECRET` using the hosting service's environment settings. Allow the backend's outbound IPs in Atlas and use a database user with read/write permissions on the application database.
 
-1. **Connect GitHub Repo**
-2. **Set Environment Variables:**
-   ```
-   VITE_API_URL=https://quizblitz-api.onrender.com
-   VITE_SOCKET_URL=https://quizblitz-api.onrender.com
-   ```
-3. **Configure:**
-   - Build Command: `npm run build`
-   - Output Directory: `dist`
+Use one backend instance per database. Verify the public `/api/v1/health/ready` endpoint and complete a host/player game using the [evaluation runbook](docs/evaluation.md).
 
-4. **Deploy**: Auto-deploy on push to `main`
+### Separate frontend deployment
 
-### Database (MongoDB Atlas)
+Build from `client/`, publish `client/dist` with SPA fallback routing, and set `VITE_API_URL` and `VITE_SOCKET_URL` to the backend origin at build time. Set the backend's `CLIENT_URL` to the frontend's public origin.
 
-1. Create free cluster at [mongodb.com/atlas](https://www.mongodb.com/atlas)
-2. Whitelist all IPs: `0.0.0.0/0` (or restrict to deployment IPs)
-3. Copy connection string to `MONGO_URI`
-
-### Redis (Optional - Upstash)
-
-1. Create free database at [upstash.com](https://upstash.com/)
-2. Copy Redis URL to `REDIS_URL`
 
 ---
 
