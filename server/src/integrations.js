@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { v2 as cloudinary } from 'cloudinary';
 import { z } from 'zod';
 import { ApiError, id, question, questionType, requireCondition } from './contracts.js';
@@ -56,8 +57,10 @@ function usableDrafts(raw, input) {
 }
 
 async function requestDrafts(config, input) {
-  const response = await fetch(config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST', signal: AbortSignal.timeout(45000),
+  const signal = AbortSignal.timeout(45000);
+  const endpoint = config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions';
+  const options = {
+    method: 'POST', signal,
     headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       model: config.aiModel, response_format: { type: 'json_object' },
@@ -69,8 +72,37 @@ async function requestDrafts(config, input) {
         }) }
       ]
     })
-  });
-  requireCondition(response.ok, 502, 'AI_GENERATION_FAILED');
+  };
+  let response;
+  try {
+    response = await fetch(endpoint, options);
+    if ([502, 503, 504].includes(response.status)) {
+      await response.body?.cancel();
+      await delay(300, undefined, { signal });
+      response = await fetch(endpoint, options);
+    }
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      throw new ApiError(504, 'AI_TIMEOUT', 'The AI provider timed out. Try fewer questions.');
+    }
+    throw new ApiError(502, 'AI_CONNECTION_FAILED', 'Could not reach the AI provider.');
+  }
+  if (!response.ok) {
+    const providerError = await response.json?.().catch(() => ({}));
+    const code = providerError?.error?.code;
+    const reason = providerError?.error?.details?.find(entry => entry.reason)?.reason;
+    if (['credit_balance_exhausted', 'insufficient_quota', 'billing_hard_limit_reached'].includes(code)) {
+      throw new ApiError(429, 'AI_QUOTA_EXHAUSTED', 'The AI project has no available API credits. Check provider billing.');
+    }
+    if (response.status === 429) throw new ApiError(429, 'AI_RATE_LIMITED', 'The AI provider rate limit was reached. Try again shortly.');
+    if ([401, 403].includes(response.status) || reason === 'API_KEY_INVALID') {
+      throw new ApiError(502, 'AI_AUTH_FAILED', 'Check the AI provider key and project permissions.');
+    }
+    if (response.status === 404 || code === 'model_not_found') {
+      throw new ApiError(502, 'AI_MODEL_UNAVAILABLE', 'Check the configured AI model and project access.');
+    }
+    throw new ApiError(502, 'AI_GENERATION_FAILED', 'The AI provider could not complete the request.');
+  }
   const payload = await response.json();
   const parsed = parseAiContent(payload?.choices?.[0]?.message?.content);
   const { drafts, rejected } = usableDrafts(parsed.questions, input);

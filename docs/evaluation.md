@@ -49,3 +49,11 @@ The PS04 PDF passed real text extraction and draft validation with a test provid
 2. Host the quiz and show three players joining from phones using the PIN or QR code. Use a deployment URL reachable from those phones.
 3. Play a round, refresh a player's browser mid-game, and show that the player rejoins with their nickname and score.
 4. Show results, the leaderboard and the podium. Open the completed report, sort the player table, and download the CSV.
+
+## Player phones and quiz integrity
+
+Projector-only mode is enabled by default. During a question, the authenticated host receives the prompt, media and choice text. Player devices receive the timer, question type and numbered choice identifiers. Those identifiers map to shapes on the phone and contain no answer text. The same rule applies on reconnect. Use `PROJECTOR_ONLY_QUESTIONS=false` for remote games where everyone needs to read the question on their own device.
+
+Web apps cannot prevent operating-system screenshots, camera photos or Lens on another device. Projector-only mode limits what a screenshot of the player controller contains during the question.
+
+GitHub Actions installs from locked dependencies and runs the server and client tests and production builds independently. The default CI pipeline uses test doubles and needs no API or database credentials. Run the documented MongoDB and load checks separately for deployment verification.

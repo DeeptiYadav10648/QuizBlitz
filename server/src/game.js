@@ -6,6 +6,7 @@ import { compensatedResponseMs, grade } from './scoring.js';
 
 export const rooms = {
   game: id => 'game:' + id,
+  players: id => 'players:' + id,
   host: id => 'host:' + id,
   player: id => 'player:' + id
 };
@@ -237,11 +238,12 @@ class LiveGame {
       stateVersion: this.version, paused: this.paused, locked: this.locked, serverTime: gameNow()
     };
     if (this.phase === 'QUESTION') Object.assign(state, {
-      question: this.questionView(), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - gameNow())
+      question: this.questionView(Boolean(player)), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - gameNow())
     });
-    if (this.phase === 'REVEAL') {
-      state.reveal = this.revealPayload;
-      if (!player) state.question = this.questionView();
+    if (this.phase === 'REVEAL') state.reveal = this.revealPayload;
+    if (!player && ['REVEAL', 'LEADERBOARD'].includes(this.phase)) {
+      state.question = this.questionView();
+      state.roundResponses = this.roundResponses;
     }
     if (this.phase === 'LEADERBOARD' || this.phase === 'PODIUM') state.top = this.top;
     if (player) {
@@ -306,11 +308,17 @@ class LiveGame {
     this.setPhase(this.phase);
   }
 
-  questionView() {
-    return {
+  questionView(forPlayer = false) {
+    const view = {
       ...publicQuestion(this.record.quizSnapshot[this.index]), index: this.index,
       total: this.record.quizSnapshot.length, releasedAt: this.releasedAt, deadlineAt: this.deadline,
       stateVersion: this.version
+    };
+    if (!forPlayer || !this.config.projectorOnly) return view;
+    return {
+      index: view.index, total: view.total, type: view.type, timeLimitSec: view.timeLimitSec,
+      releasedAt: view.releasedAt, deadlineAt: view.deadlineAt, stateVersion: view.stateVersion,
+      projectorOnly: true, options: view.options.map((_option, index) => ({ id: String(index + 1) }))
     };
   }
 
@@ -325,7 +333,12 @@ class LiveGame {
     this.deadline = this.releasedAt + 1000 * this.record.quizSnapshot[this.index].timeLimitSec;
     this.scheduleReveal();
     this.setPhase('QUESTION');
-    this.game('question:show', this.questionView());
+    if (this.config.projectorOnly) {
+      this.host('question:show', this.questionView());
+      this.emit(rooms.players(this.id), 'question:show', this.questionView(true));
+    } else {
+      this.game('question:show', this.questionView());
+    }
   }
 
   scheduleReveal() {
@@ -336,9 +349,12 @@ class LiveGame {
     const answer = answerInput.parse(input);
     requireCondition(!player.kicked, 403, 'KICKED');
     requireCondition(answer.questionIndex === this.index, 409, 'STALE_QUESTION');
+    const q = this.record.quizSnapshot[this.index];
+    const ids = (answer.optionIds ?? []).map(id => this.config.projectorOnly
+      ? (/^[1-4]$/.test(id) ? q.options[Number(id) - 1]?.id : undefined)
+      : id);
     const saved = player.answers.get(this.index);
     if (saved) {
-      const ids = answer.optionIds ?? [];
       requireCondition(saved.text === answer.text && saved.optionIds.length === ids.length &&
         new Set(ids).size === ids.length && ids.every(id => saved.optionIds.includes(id)),
       409, 'ALREADY_ANSWERED');
@@ -346,15 +362,13 @@ class LiveGame {
     }
     requireCondition(this.phase === 'QUESTION' && !this.paused && !this.finishing &&
       receivedAt <= this.deadline + this.config.graceMs, 409, 'ANSWER_WINDOW_CLOSED');
-    const q = this.record.quizSnapshot[this.index];
-    const ids = answer.optionIds ?? [];
     requireCondition(q.type === 'TYPE_ANSWER' ? Boolean(answer.text) :
       ids.length > 0 && (q.type === 'MULTI' || ids.length === 1) &&
       new Set(ids).size === ids.length && ids.every(id => q.options.some(option => option.id === id)),
     400, 'VALIDATION_ERROR');
     const responseMs = compensatedResponseMs({ receivedAt, releasedAt: this.releasedAt,
       pausedMs: this.pausedTime, rttMs: rtt, limitMs: q.timeLimitSec * 1000 });
-    const result = grade(q, answer, responseMs, player.streak);
+    const result = grade(q, { ...answer, optionIds: ids }, responseMs, player.streak);
     player.answers.set(this.index, { ...result, responseMs, optionIds: ids, text: answer.text });
     this.waiting.delete(player.playerId);
     if (!this.countTimer) {
@@ -387,10 +401,17 @@ class LiveGame {
     this.countTimer = undefined;
     const q = this.record.quizSnapshot[this.index];
     const results = [];
+    const responses = [];
+    const optionText = new Map(q.options.map(option => [option.id, option.text]));
     const distribution = Object.fromEntries(q.options.map(o => [o.id, 0]));
     for (const p of this.players.values()) {
       const answer = p.answers.get(this.index);
       if (p.kicked || p.pending) continue;
+      responses.push({
+        playerId: p.playerId, nickname: p.nickname, submitted: Boolean(answer),
+        choices: answer?.optionIds.map(id => optionText.get(id)) ?? [],
+        text: answer?.text, correct: answer?.correct
+      });
       if (!answer) {
         if (q.type !== 'POLL' && !p.pending && !p.kicked) {
           p.streak = 0;
@@ -405,11 +426,13 @@ class LiveGame {
       results.push({ playerId: p.playerId, ...answer });
     }
     this.rounds.set(this.index, { results, distribution });
+    this.roundResponses = { questionIndex: this.index, players: responses };
     this.revealPayload = { questionIndex: this.index, distribution,
       correctIds: q.options.filter(o => o.isCorrect).map(o => o.id),
       acceptedAnswers: q.type === 'TYPE_ANSWER' ? q.acceptedAnswers : undefined };
     this.setPhase('REVEAL');
     this.game('question:reveal', this.revealPayload);
+    this.host('question:responses', this.roundResponses);
     const ranks = new Map(this.ranking().map(p => [p.playerId, p.rank]));
     for (const player of this.players.values()) {
       if (player.pending || player.kicked || !player.sockets.size) continue;
