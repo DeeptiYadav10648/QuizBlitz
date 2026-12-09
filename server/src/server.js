@@ -1,0 +1,55 @@
+import { MongoClient } from 'mongodb';
+import { z } from 'zod';
+import { createApplication } from './app.js';
+import { initializeStorage } from './storage.js';
+
+const env = z.object({
+  PORT: z.coerce.number().int().min(1).max(65535).default(5000),
+  CLIENT_URL: z.url().default('http://localhost:5173'),
+  MONGO_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\//),
+  MONGO_DB: z.string().min(1).default('quizblitz'),
+  JWT_SECRET: z.string().min(32),
+  ADMIN_EMAIL: z.string().optional(),
+  ADMIN_PASSWORD: z.string().optional(),
+  AI_BASE_URL: z.url().default('https://api.openai.com/v1'),
+  AI_API_KEY: z.string().optional(),
+  AI_MODEL: z.string().optional(),
+  CLOUDINARY_URL: z.string().optional(),
+  ANSWER_GRACE_MS: z.coerce.number().int().min(0).max(2000).default(500),
+  MAX_PLAYERS_PER_GAME: z.coerce.number().int().min(1).max(300).default(300),
+  BLOCKED_NICKNAMES: z.string().default(''),
+  TRUST_PROXY: z.enum(['true', 'false']).default('false')
+}).safeParse(process.env);
+if (!env.success) throw new Error('Invalid environment variables: ' + env.error.issues.map(issue => issue.path[0]).join(', '));
+const settings = env.data;
+const mongo = new MongoClient(settings.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
+try {
+  await mongo.connect();
+  const db = mongo.db(settings.MONGO_DB);
+  await initializeStorage(db);
+  const { server, io, auth, drain } = createApplication(db, {
+    clientOrigin: new URL(settings.CLIENT_URL).origin,
+    jwtSecret: settings.JWT_SECRET,
+    graceMs: settings.ANSWER_GRACE_MS,
+    maxPlayers: settings.MAX_PLAYERS_PER_GAME,
+    blockedNames: settings.BLOCKED_NICKNAMES.split(',').map(name => name.trim().toLowerCase()).filter(Boolean),
+    trustProxy: settings.TRUST_PROXY === 'true',
+    aiBaseUrl: settings.AI_BASE_URL.replace(/\/+$/, ''),
+    aiKey: settings.AI_API_KEY,
+    aiModel: settings.AI_MODEL,
+    mediaConfigured: Boolean(settings.CLOUDINARY_URL)
+  });
+  await auth.bootstrap(settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD);
+  server.listen(settings.PORT, () => console.info('QuizBlitz backend listening on port', settings.PORT));
+  const stop = async () => {
+    drain();
+    await io.close();
+    await mongo.close();
+    process.exit(0);
+  };
+  process.once('SIGINT', stop);
+  process.once('SIGTERM', stop);
+} catch (error) {
+  await mongo.close();
+  throw error;
+}
