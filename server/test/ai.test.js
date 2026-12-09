@@ -60,6 +60,18 @@ test('returns partial drafts instead of failing when the model returns fewer', a
   assert.equal(result.partial, true);
 });
 
+test('accepts comma-separated multipart question types', async t => {
+  const db = createFakeDb();
+  t.mock.method(globalThis, 'fetch', async () => response([draft]));
+
+  const result = await generateDrafts(db, 'host-1', {
+    topic: 'Arithmetic', count: 1, types: 'MCQ,TRUE_FALSE'
+  }, undefined, config);
+
+  assert.equal(result.returnedCount, 1);
+  assert.equal(result.partial, false);
+});
+
 test('rejects invalid JSON with a job failure record', async t => {
   const db = createFakeDb();
   t.mock.method(globalThis, 'fetch', async () => response([], 'not json'));

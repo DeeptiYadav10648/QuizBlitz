@@ -137,6 +137,25 @@ test('quiz routes enforce auth, ownership and validation', async t => {
   assert.equal(zeroScore.status, 400);
 });
 
+test('filters own quizzes by visibility, subject and search', async t => {
+  const api = await createTestApi(t);
+  await api.request('/quizzes', { method: 'POST', body: {
+    title: 'Operating Systems', subject: 'OS', visibility: 'PUBLIC', questions: [question]
+  } });
+  await api.request('/quizzes', { method: 'POST', body: {
+    title: 'Linear Algebra', subject: 'Math', visibility: 'PRIVATE', questions: [question]
+  } });
+
+  const publicOnly = await api.request('/quizzes?visibility=PUBLIC');
+  assert.equal((await publicOnly.json()).data.total, 1);
+
+  const mathOnly = await api.request('/quizzes?subject=Math');
+  assert.equal((await mathOnly.json()).data.total, 1);
+
+  const searched = await api.request('/quizzes?search=operating');
+  assert.equal((await searched.json()).data.total, 1);
+});
+
 test('a public quiz can be copied by another host', async t => {
   const api = await createTestApi(t);
   const created = await api.request('/quizzes', { method: 'POST', body: {
