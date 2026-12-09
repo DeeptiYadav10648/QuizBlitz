@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { generateDrafts, regenerateDraft } from '../src/integrations.js';
 import { createFakeDb } from '../test-support/fake-db.js';
 
-const config = { aiKey: 'test-key', aiModel: 'test-model', aiBaseUrl: 'https://ai.test/v1/' };
+const config = { aiKey: 'test-key', aiModel: 'test-model', aiBaseUrl: 'https://ai.test/v1/', aiRetryDelayMs: 0 };
 const draft = {
   type: 'MCQ',
   text: 'What is 2 + 2?',
@@ -110,13 +110,40 @@ test('maps provider failures and missing configuration to API errors', async t =
 
   await assert.rejects(
     () => generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config),
-    error => error.code === 'AI_GENERATION_FAILED' && error.status === 502
+    error => error.code === 'AI_PROVIDER_UNAVAILABLE' && error.status === 503
   );
 
   await assert.rejects(
     () => generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined,
       { aiKey: '', aiModel: '', aiBaseUrl: 'https://ai.test/v1' }),
     error => error.code === 'AI_UNAVAILABLE' && error.status === 503
+  );
+});
+
+test('retries transient provider failures before giving up', async t => {
+  const db = createFakeDb();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return calls < 3 ? { ok: false, status: 503 } : response([draft]);
+  });
+
+  const result = await generateDrafts(db, 'host-1', {
+    topic: 'Arithmetic', count: 1, types: ['MCQ']
+  }, undefined, config);
+
+  assert.equal(calls, 3);
+  assert.equal(result.returnedCount, 1);
+  assert.equal(result.partial, false);
+});
+
+test('distinguishes provider rate limits from other failures', async t => {
+  const db = createFakeDb();
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 429 }));
+
+  await assert.rejects(
+    () => generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config),
+    error => error.code === 'AI_PROVIDER_RATE_LIMITED' && error.status === 429
   );
 });
 

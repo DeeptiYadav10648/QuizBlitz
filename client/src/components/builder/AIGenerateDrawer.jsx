@@ -68,10 +68,12 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
     } catch (err) {
       const friendly = {
         AI_UNAVAILABLE: 'AI credentials (AI_API_KEY / AI_MODEL) are not configured on the server.',
+        AI_PROVIDER_UNAVAILABLE: 'The AI provider is temporarily busy. Try again in a moment.',
+        AI_PROVIDER_RATE_LIMITED: 'The AI provider rate limit was reached. Wait a minute and try again.',
         PDF_NO_TEXT: 'No extractable text found in that PDF (scanned PDFs are unsupported).',
         PDF_UNREADABLE: 'Could not read this PDF file.',
-        AI_INVALID_OUTPUT: 'AI returned drafts that failed validation. Try fewer questions or different types.',
-        AI_GENERATION_FAILED: 'AI returned invalid drafts or timed out. Try fewer questions.'
+        AI_INVALID_OUTPUT: 'AI returned drafts that failed validation. Try again with fewer questions or different types.',
+        AI_GENERATION_FAILED: 'The AI provider returned an error. Try again in a moment.'
       };
       const msg = friendly[err.code] || err.message;
       setError(msg);
@@ -115,7 +117,9 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
       const friendly = {
         AI_JOB_NOT_READY: 'This draft can no longer be regenerated. Generate a new set.',
         AI_INVALID_OUTPUT: 'The AI replacement failed validation. Try again.',
-        AI_GENERATION_FAILED: 'AI regeneration failed or timed out. Try again.'
+        AI_PROVIDER_UNAVAILABLE: 'The AI provider is temporarily busy. Try again in a moment.',
+        AI_PROVIDER_RATE_LIMITED: 'The AI provider rate limit was reached. Wait a minute and try again.',
+        AI_GENERATION_FAILED: 'The AI provider returned an error. Try again in a moment.'
       };
       toast.error(friendly[err.code] || err.message || 'Could not regenerate question');
     } finally {

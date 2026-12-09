@@ -55,23 +55,68 @@ function usableDrafts(raw, input) {
   return { drafts, rejected };
 }
 
-async function requestDrafts(config, input) {
-  const response = await fetch(config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions', {
-    method: 'POST', signal: AbortSignal.timeout(45000),
-    headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: config.aiModel, response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
-        { role: 'user', content: JSON.stringify({
-          count: input.count, types: input.types, difficulty: input.difficulty, source: input.source,
-          ...(input.avoid ? { avoid: input.avoid } : {})
-        }) }
-      ]
-    })
+const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function providerFailure(status) {
+  if (status === 429) {
+    return new ApiError(429, 'AI_PROVIDER_RATE_LIMITED',
+      'The AI provider rate limit was reached. Try again shortly.');
+  }
+  if (status >= 500) {
+    return new ApiError(503, 'AI_PROVIDER_UNAVAILABLE',
+      'The AI provider is temporarily busy. Try again shortly.');
+  }
+  return new ApiError(502, 'AI_GENERATION_FAILED', 'The AI provider rejected the request.');
+}
+
+async function providerRequest(config, input) {
+  const url = config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions';
+  const body = JSON.stringify({
+    model: config.aiModel, response_format: { type: 'json_object' },
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: JSON.stringify({
+        count: input.count, types: input.types, difficulty: input.difficulty, source: input.source,
+        ...(input.avoid ? { avoid: input.avoid } : {})
+      }) }
+    ]
   });
-  requireCondition(response.ok, 502, 'AI_GENERATION_FAILED');
-  const payload = await response.json();
+  const deadline = Date.now() + 50000;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    let response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        signal: AbortSignal.timeout(Math.min(45000, Math.max(1000, remaining))),
+        headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
+        body
+      });
+    } catch {
+      if (attempt === 2 || Date.now() >= deadline) break;
+      await sleep(config.aiRetryDelayMs ?? 300);
+      continue;
+    }
+    if (response.ok) return response;
+    if (!RETRYABLE_STATUS.has(response.status) || attempt === 2) {
+      throw providerFailure(response.status);
+    }
+    await sleep(config.aiRetryDelayMs ?? 300);
+  }
+  throw new ApiError(503, 'AI_PROVIDER_UNAVAILABLE',
+    'The AI provider is temporarily busy. Try again shortly.');
+}
+
+async function requestDrafts(config, input) {
+  const response = await providerRequest(config, input);
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new ApiError(422, 'AI_INVALID_OUTPUT', 'The AI response was not valid JSON');
+  }
   const parsed = parseAiContent(payload?.choices?.[0]?.message?.content);
   const { drafts, rejected } = usableDrafts(parsed.questions, input);
   return { drafts, rejected, tokensUsed: payload.usage?.total_tokens ?? 0 };
