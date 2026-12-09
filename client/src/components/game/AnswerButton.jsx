@@ -28,8 +28,9 @@ export default function AnswerButton({
       type="button"
       onClick={handlePress}
       disabled={disabled}
+      aria-pressed={selected}
       style={{ backgroundColor: theme.color }}
-      className={`group relative flex min-h-[68px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-white shadow-lg transition-all duration-150 active:scale-[0.97] ${
+      className={`arena-answer group relative flex min-h-[68px] w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left text-white transition-all duration-150 motion-safe:active:translate-y-1 ${
         selected ? 'ring-4 ring-white shadow-xl' : 'ring-1 ring-white/20'
       } ${disabled ? 'cursor-not-allowed opacity-60' : 'hover:brightness-110'}`}
     >

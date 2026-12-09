@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext.jsx';
@@ -8,13 +9,15 @@ import Play from './pages/Play.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
 import Quizzes from './pages/host/Quizzes.jsx';
-import QuizBuilder from './pages/host/QuizBuilder.jsx';
 import HostGame from './pages/host/HostGame.jsx';
 import GameHistory from './pages/host/GameHistory.jsx';
-import Report from './pages/host/Report.jsx';
 import Library from './pages/Library.jsx';
 import Admin from './pages/Admin.jsx';
 import NotFound from './pages/NotFound.jsx';
+import Spinner from './components/common/Spinner.jsx';
+
+const QuizBuilder = lazy(() => import('./pages/host/QuizBuilder.jsx'));
+const Report = lazy(() => import('./pages/host/Report.jsx'));
 
 export default function App() {
   return (
@@ -30,6 +33,7 @@ export default function App() {
             }
           }}
         />
+        <Suspense fallback={<div className="grid min-h-screen place-items-center"><Spinner label="Loading page…" /></div>}>
         <Routes>
           <Route path="/" element={<Landing />} />
           <Route path="/join/:pin" element={<Join />} />
@@ -105,6 +109,7 @@ export default function App() {
 
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </Suspense>
       </BrowserRouter>
     </AuthProvider>
   );

@@ -6,7 +6,7 @@ const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_
   ''
 );
 
-export function useSocket({ enabled = true, onConnect } = {}) {
+export function useSocket({ enabled = true, connectionKey, onConnect } = {}) {
   const socketRef = useRef(null);
   const onConnectRef = useRef(onConnect);
   onConnectRef.current = onConnect;
@@ -65,7 +65,7 @@ export function useSocket({ enabled = true, onConnect } = {}) {
       socketRef.current = null;
       setConnected(false);
     };
-  }, [enabled]);
+  }, [enabled, connectionKey]);
 
   const emitAck = useCallback((event, payload = {}, timeoutMs = 6000) => {
     const socket = socketRef.current;

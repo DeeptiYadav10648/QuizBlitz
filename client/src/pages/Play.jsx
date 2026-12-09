@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   CheckCircle2,
@@ -22,6 +22,7 @@ import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import Spinner from '../components/common/Spinner.jsx';
 import AnswerButton from '../components/game/AnswerButton.jsx';
+import ArenaScene from '../components/game/ArenaScene.jsx';
 
 export default function Play() {
   const navigate = useNavigate();
@@ -37,6 +38,7 @@ export default function Play() {
   const [gameState, setGameState] = useState({
     phase: 'CONNECTING',
     currentIndex: -1,
+    stateVersion: 0,
     score: 0,
     streak: 0,
     paused: false,
@@ -55,16 +57,18 @@ export default function Play() {
   const [textAnswer, setTextAnswer] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [connectError, setConnectError] = useState('');
+  const pendingAnswer = useRef(null);
 
   const applySnapshot = useCallback(snap => {
     if (!snap) return;
     const serverOffsetMs =
       typeof snap.serverTime === 'number' ? snap.serverTime - Date.now() : 0;
 
-    setGameState(prev => ({
+    setGameState(prev => (snap.stateVersion < prev.stateVersion ? prev : {
       ...prev,
       phase: snap.phase || prev.phase,
       currentIndex: snap.currentIndex ?? prev.currentIndex,
+      stateVersion: snap.stateVersion ?? prev.stateVersion,
       score: snap.score ?? prev.score,
       streak: snap.streak ?? prev.streak,
       paused: Boolean(snap.paused),
@@ -123,11 +127,16 @@ export default function Play() {
     if (!socket) return undefined;
 
     const onGameState = state => {
+      if (state.gameId) {
+        applySnapshot(state);
+        return;
+      }
       if (state.phase === 'LOBBY' || state.phase === 'QUESTION' || state.phase === 'ENDED') {
         setGameState(prev => ({
           ...prev,
           phase: state.phase,
           currentIndex: state.currentIndex ?? prev.currentIndex,
+          stateVersion: state.stateVersion ?? prev.stateVersion,
           paused: Boolean(state.paused),
           serverOffsetMs:
             typeof state.serverTime === 'number'
@@ -139,12 +148,14 @@ export default function Play() {
           ...prev,
           phase: state.phase ?? prev.phase,
           currentIndex: state.currentIndex ?? prev.currentIndex,
+          stateVersion: state.stateVersion ?? prev.stateVersion,
           paused: Boolean(state.paused)
         }));
       }
     };
 
     const onQuestionShow = q => {
+      pendingAnswer.current = null;
       setSelectedIds([]);
       setTextAnswer('');
       setSubmitting(false);
@@ -160,22 +171,12 @@ export default function Play() {
       }));
     };
 
-    const onAnswerAck = ack => {
-      if (!ack?.accepted && ack?.code) {
-        if (ack.code === 'ANSWER_WINDOW_CLOSED') {
-          toast.error("Time's up! Answer window closed.");
-        } else if (ack.code !== 'STALE_QUESTION') {
-          toast.error(`Submission rejected (${ack.code})`);
-        }
-      }
-    };
-
     const onAnswerResult = res => {
-      setGameState(prev => ({
+      setGameState(prev => (res.questionIndex !== prev.currentIndex ? prev : {
         ...prev,
-        result: res,
+        result: res.submitted === false ? null : res,
         streak: res.streak ?? prev.streak,
-        score: prev.score + (res.points || 0)
+        score: res.totalScore ?? prev.score
       }));
     };
 
@@ -213,6 +214,7 @@ export default function Play() {
       setGameState(prev => ({
         ...prev,
         paused: true,
+        stateVersion: payload?.stateVersion ?? prev.stateVersion,
         pausedRemainingMs: payload?.remainingMs ?? null
       }));
     };
@@ -221,6 +223,7 @@ export default function Play() {
       setGameState(prev => ({
         ...prev,
         paused: false,
+        stateVersion: payload?.stateVersion ?? prev.stateVersion,
         pausedRemainingMs: null,
         question:
           prev.question && payload?.deadlineAt
@@ -246,7 +249,6 @@ export default function Play() {
 
     socket.on('game:state', onGameState);
     socket.on('question:show', onQuestionShow);
-    socket.on('answer:ack', onAnswerAck);
     socket.on('answer:result', onAnswerResult);
     socket.on('question:reveal', onQuestionReveal);
     socket.on('leaderboard', onLeaderboard);
@@ -260,7 +262,6 @@ export default function Play() {
     return () => {
       socket.off('game:state', onGameState);
       socket.off('question:show', onQuestionShow);
-      socket.off('answer:ack', onAnswerAck);
       socket.off('answer:result', onAnswerResult);
       socket.off('question:reveal', onQuestionReveal);
       socket.off('leaderboard', onLeaderboard);
@@ -271,7 +272,7 @@ export default function Play() {
       socket.off('kicked', onKicked);
       socket.off('game:ended', onEnded);
     };
-  }, [socketRef]);
+  }, [socketRef, applySnapshot]);
 
   const { remainingSec, remainingMs } = useCountdown({
     deadlineAt: gameState.question?.deadlineAt,
@@ -281,25 +282,31 @@ export default function Play() {
   });
 
   const submitAnswer = async payload => {
-    if (!gameState.question || gameState.submitted || submitting) return;
+    if (!connected || !gameState.question || gameState.submitted || pendingAnswer.current !== null) return;
+    const index = gameState.question.index;
+    pendingAnswer.current = index;
     setSubmitting(true);
     try {
-      const clientElapsedMs = Math.max(0, Date.now() - gameState.question.releasedAt);
       await emitAck('answer:submit', {
-        questionIndex: gameState.question.index,
-        clientElapsedMs,
+        questionIndex: index,
         ...payload
       });
       soundEffects.lockIn();
-      setGameState(prev => ({ ...prev, submitted: true }));
+      setGameState(prev => prev.currentIndex === index ? { ...prev, submitted: true } : prev);
     } catch (err) {
       if (err.code === 'ANSWER_WINDOW_CLOSED') {
         toast.error("Time's up!");
-      } else {
+      } else if (err.code === 'TIMEOUT' || err.code === 'ALREADY_ANSWERED') {
+        try { applySnapshot(await emitAck('game:sync')); }
+        catch { toast.error('Could not confirm your answer'); }
+      } else if (err.code !== 'STALE_QUESTION') {
         toast.error(err.code || 'Could not submit answer');
       }
     } finally {
-      setSubmitting(false);
+      if (pendingAnswer.current === index) {
+        pendingAnswer.current = null;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -372,7 +379,7 @@ export default function Play() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#09061E]">
+    <div className="arena-stage min-h-screen flex flex-col">
       {/* Compact mobile top bar */}
       <header className="border-b border-white/10 bg-[#0D0829]/90 px-4 py-3 backdrop-blur-md">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-2">
@@ -399,6 +406,7 @@ export default function Play() {
       </header>
 
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-6">
+        <ArenaScene phase={gameState.phase} round={gameState.currentIndex}>
         {connectError ? (
           <Card className="space-y-4 p-7 text-center">
             <p className="text-base font-semibold text-rose-300">{connectError}</p>
@@ -406,7 +414,7 @@ export default function Play() {
               Join Another Game
             </Button>
           </Card>
-        ) : gameState.phase === 'CONNECTING' ? (
+        ) : gameState.phase === 'CONNECTING' || (gameState.phase === 'QUESTION' && !gameState.question) ? (
           <Spinner label="Connecting to the live arena..." size="lg" />
         ) : gameState.paused ? (
           <Card className="space-y-4 p-8 text-center">
@@ -430,7 +438,7 @@ export default function Play() {
         ) : gameState.phase === 'QUESTION' && gameState.question ? (
           gameState.submitted ? (
             <Card className="space-y-4 p-8 text-center">
-              <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
+              <CheckCircle2 className="arena-stamp mx-auto h-14 w-14 text-emerald-400" />
               <h2 className="font-display text-2xl font-bold text-white">Answer Locked!</h2>
               <p className="text-sm text-slate-300">
                 Keep your eyes on the big screen for the reveal.
@@ -450,7 +458,7 @@ export default function Play() {
                 </span>
               </div>
 
-              <Card className="p-4">
+              <Card className="arena-question-card p-4">
                 <p className="font-display text-lg font-bold text-white leading-snug">
                   {gameState.question.text}
                 </p>
@@ -476,7 +484,7 @@ export default function Play() {
                     type="submit"
                     size="lg"
                     loading={submitting}
-                    disabled={!textAnswer.trim()}
+                    disabled={!connected || !textAnswer.trim()}
                     className="h-14 w-full text-base"
                   >
                     <Send className="h-5 w-5" /> Submit Answer
@@ -491,7 +499,7 @@ export default function Play() {
                         index={idx}
                         text={opt.text}
                         selected={selectedIds.includes(opt.id)}
-                        disabled={submitting}
+                        disabled={!connected || submitting}
                         onClick={() =>
                           gameState.question.type === 'MULTI'
                             ? toggleMultiChoice(opt.id)
@@ -504,7 +512,7 @@ export default function Play() {
                     <Button
                       size="lg"
                       loading={submitting}
-                      disabled={selectedIds.length === 0}
+                      disabled={!connected || selectedIds.length === 0}
                       onClick={handleMultiSubmit}
                       className="h-14 w-full text-base"
                     >
@@ -594,6 +602,7 @@ export default function Play() {
             </Button>
           </Card>
         )}
+        </ArenaScene>
       </main>
     </div>
   );
