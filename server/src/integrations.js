@@ -10,18 +10,56 @@ const aiInput = z.object({
   difficulty: z.enum(['easy', 'medium', 'hard']).default('medium')
 });
 
+function parseAiContent(content) {
+  requireCondition(typeof content === 'string' && content.trim(), 422, 'AI_INVALID_OUTPUT',
+    'The AI returned an empty response');
+  const text = content.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  const candidate = start >= 0 && end > start ? text.slice(start, end + 1) : text;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    throw new ApiError(422, 'AI_INVALID_OUTPUT', 'The AI response was not valid JSON');
+  }
+}
+
+function usableDrafts(raw, input) {
+  requireCondition(Array.isArray(raw) && raw.length, 422, 'AI_INVALID_OUTPUT',
+    'The AI did not return any questions');
+  const drafts = [];
+  const rejected = [];
+  for (const candidate of raw) {
+    if (drafts.length >= input.count) break;
+    const result = question.safeParse(candidate);
+    if (!result.success) {
+      rejected.push(result.error.issues[0]?.message ?? 'invalid question');
+      continue;
+    }
+    if (!input.types.includes(result.data.type)) {
+      rejected.push('unexpected question type: ' + result.data.type);
+      continue;
+    }
+    drafts.push(result.data);
+  }
+  requireCondition(drafts.length, 422, 'AI_INVALID_OUTPUT',
+    'The AI response contained no valid questions. Try again or reduce the count.');
+  return { drafts, rejected };
+}
+
 export async function generateDrafts(db, hostId, body, file, config) {
   requireCondition(config.aiKey && config.aiModel, 503, 'AI_UNAVAILABLE');
   let types = body.types ?? body['types[]'];
   if (typeof types === 'string') {
     try { types = JSON.parse(types); }
-    catch { types = [types]; }
+    catch { types = types.split(',').map(type => type.trim()).filter(Boolean); }
   }
   const input = aiInput.parse({ ...body, types });
   requireCondition(Boolean(input.topic) !== Boolean(file), 400, 'TOPIC_OR_PDF_REQUIRED');
   const collection = db.collection('aijobs');
   const jobId = randomUUID();
-  await collection.insertOne({ _id: jobId, hostId, source: file ? 'PDF' : 'TOPIC', status: 'RUNNING', createdAt: new Date() });
+  await collection.insertOne({ _id: jobId, hostId, source: file ? 'PDF' : 'TOPIC',
+    difficulty: input.difficulty, requestedCount: input.count, status: 'RUNNING', createdAt: new Date() });
   try {
     let source = input.topic;
     if (file) {
@@ -39,7 +77,7 @@ export async function generateDrafts(db, hostId, body, file, config) {
       }
       requireCondition(source.length >= 20, 422, 'PDF_NO_TEXT');
     }
-    const response = await fetch(config.aiBaseUrl + '/chat/completions', {
+    const response = await fetch(config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions', {
       method: 'POST', signal: AbortSignal.timeout(45000),
       headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -52,17 +90,19 @@ export async function generateDrafts(db, hostId, body, file, config) {
     });
     requireCondition(response.ok, 502, 'AI_GENERATION_FAILED');
     const payload = await response.json();
-    const drafts = z.array(question).length(input.count).parse(
-      JSON.parse(payload.choices[0].message.content).questions
-    );
-    requireCondition(drafts.every(q => input.types.includes(q.type)), 502, 'AI_GENERATION_FAILED');
+    const parsed = parseAiContent(payload?.choices?.[0]?.message?.content);
+    const { drafts, rejected } = usableDrafts(parsed.questions, input);
     await collection.updateOne({ _id: jobId }, {
-      $set: { status: 'COMPLETED', draftQuestions: drafts, tokensUsed: payload.usage?.total_tokens ?? 0 }
+      $set: { status: 'COMPLETED', draftQuestions: drafts, returnedCount: drafts.length,
+        partial: drafts.length < input.count, rejectedCount: rejected.length,
+        tokensUsed: payload.usage?.total_tokens ?? 0, completedAt: new Date() }
     });
-    return { jobId, draftQuestions: drafts };
+    return { jobId, draftQuestions: drafts, requestedCount: input.count,
+      returnedCount: drafts.length, partial: drafts.length < input.count };
   } catch (error) {
     const failure = error instanceof ApiError ? error : new ApiError(502, 'AI_GENERATION_FAILED');
-    await collection.updateOne({ _id: jobId }, { $set: { status: 'FAILED', error: failure.code } });
+    await collection.updateOne({ _id: jobId }, { $set: { status: 'FAILED', error: failure.code,
+      errorMessage: failure.message, completedAt: new Date() } });
     throw failure;
   }
 }

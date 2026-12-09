@@ -16,6 +16,13 @@ const pagination = z.object({
   status: z.enum(['ACTIVE', 'ENDED', 'INTERRUPTED']).optional(),
   role: z.enum(['HOST', 'ADMIN']).optional(), isActive: z.enum(['true', 'false']).optional()
 });
+const quizQuery = z.object({
+  page: z.coerce.number().int().min(1).max(100000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  sort: z.enum(['createdAt', '-createdAt', 'updatedAt', '-updatedAt', 'title', '-title']).default('-updatedAt'),
+  search: z.string().max(100).optional(), subject: z.string().max(80).optional(),
+  visibility: z.enum(['PRIVATE', 'PUBLIC']).optional()
+});
 const searchRegex = text => new RegExp(RegExp.escape(text), 'i');
 const summary = { questions: 0, passwordHash: 0 };
 const publicSummary = ({ _id, title, description, coverUrl, subject, questionCount }) =>
@@ -28,11 +35,16 @@ const limiter = (limit, windowMs) => rateLimit({
 const uploads = size => multer({ storage: multer.memoryStorage(), limits: {
   fileSize: size, files: 1, fields: 12, fieldSize: 8192, parts: 14
 } });
+const sortOrder = sort => {
+  const descending = sort.startsWith('-');
+  const field = descending ? sort.slice(1) : sort;
+  return { [field]: descending ? -1 : 1, _id: 1 };
+};
 
 async function list(collection, query, filter, projection = {}) {
   const { page, limit, sort } = query;
   const [items, total] = await Promise.all([
-    collection.find(filter, { projection }).sort({ createdAt: sort === 'createdAt' ? 1 : -1, _id: 1 })
+    collection.find(filter, { projection }).sort(sortOrder(sort))
       .skip((page - 1) * limit).limit(limit).toArray(),
     collection.countDocuments(filter)
   ]);
@@ -94,14 +106,21 @@ export function createApi({ db, games, auth, io, config, ready }) {
   api.get('/auth/me', authenticate, (req, res) => success(res, userView(req.user)));
 
   api.get('/quizzes', host, async (req, res) => {
-    const q = pagination.parse(req.query);
-    const filter = { ownerId: req.user._id, ...(q.search && { title: searchRegex(q.search) }) };
+    const q = quizQuery.parse(req.query);
+    const filter = {
+      ownerId: req.user._id,
+      ...(q.visibility && { visibility: q.visibility }),
+      ...(q.subject && { subject: q.subject }),
+      ...(q.search && { $or: [{ title: searchRegex(q.search) }, { subject: searchRegex(q.search) }] })
+    };
     success(res, await list(quizzes, q, filter, summary));
   });
   api.post('/quizzes', host, async (req, res) => {
     const payload = quiz.parse(req.body);
+    const now = new Date();
     const item = { ...payload, _id: randomUUID(), ownerId: req.user._id,
-      questionCount: payload.questions.length, revision: 1, createdAt: new Date() };
+      questionCount: payload.questions.length, revision: 1, timesPlayed: 0,
+      createdAt: now, updatedAt: now };
     await quizzes.insertOne(item);
     res.set('ETag', '"1"');
     success(res, item, 201);
@@ -138,15 +157,17 @@ export function createApi({ db, games, auth, io, config, ready }) {
     const title = quiz.shape.title.optional().parse(req.body?.title) ?? (source.title + ' (copy)').slice(0, 120);
     const data = quiz.parse({ ...source, title, visibility: 'PRIVATE' });
     const copy = { ...data, _id: randomUUID(), ownerId: req.user._id,
-      questionCount: data.questions.length, revision: 1, createdAt: new Date() };
+      questionCount: data.questions.length, revision: 1, timesPlayed: 0,
+      createdAt: new Date(), updatedAt: new Date() };
     await quizzes.insertOne(copy);
     success(res, copy, 201);
   });
   const publicFilter = { visibility: 'PUBLIC', moderationStatus: { $nin: ['REMOVED', 'FLAGGED'] } };
   api.get('/library', host, async (req, res) => {
-    const q = pagination.parse(req.query);
+    const q = quizQuery.parse(req.query);
     const data = await list(quizzes, q, { ...publicFilter,
-      ...(q.subject && { subject: q.subject }), ...(q.search && { title: searchRegex(q.search) }) }, summary);
+      ...(q.subject && { subject: q.subject }),
+      ...(q.search && { $or: [{ title: searchRegex(q.search) }, { subject: searchRegex(q.search) }] }) }, summary);
     success(res, { ...data, items: data.items.map(publicSummary) });
   });
   api.get('/library/:id', host, async (req, res) => {

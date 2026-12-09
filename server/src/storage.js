@@ -10,6 +10,9 @@ export async function initializeStorage(db) {
     db.collection('games').createIndex({ pin: 1 }, { unique: true, partialFilterExpression: { active: true } }),
     db.collection('games').createIndex({ hostId: 1, createdAt: -1 }),
     db.collection('quizzes').createIndex({ ownerId: 1, createdAt: -1 }),
+    db.collection('quizzes').createIndex({ ownerId: 1, updatedAt: -1 }),
+    db.collection('quizzes').createIndex({ visibility: 1, subject: 1, createdAt: -1 }),
+    db.collection('aijobs').createIndex({ hostId: 1, createdAt: -1 }),
     db.collection('players').createIndex({ gameId: 1, score: -1 }),
     db.collection('rounds').createIndex({ gameId: 1, index: 1 }, { unique: true })
   ]);

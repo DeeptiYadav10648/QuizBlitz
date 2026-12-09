@@ -38,6 +38,7 @@ export const question = z.object({
   if (q.acceptedAnswers.length || new Set(q.options.map(o => o.id)).size !== q.options.length) return false;
   const correct = q.options.filter(o => o.isCorrect).length;
   if (q.type === 'POLL') return q.options.length >= 2 && correct === 0 && q.pointsMultiplier === 0;
+  if (q.pointsMultiplier === 0) return false;
   if (q.type === 'TRUE_FALSE') return q.options.length === 2 && correct === 1;
   if (q.type === 'MULTI') return correct >= 2;
   return q.options.length >= 2 && correct === 1;
