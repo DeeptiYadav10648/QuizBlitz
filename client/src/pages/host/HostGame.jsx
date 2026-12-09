@@ -32,6 +32,7 @@ import RevealChart from '../../components/game/RevealChart.jsx';
 import Leaderboard from '../../components/game/Leaderboard.jsx';
 import Podium from '../../components/game/Podium.jsx';
 import ArenaScene from '../../components/game/ArenaScene.jsx';
+import RoundResponses from '../../components/game/RoundResponses.jsx';
 
 export default function HostGame() {
   const { gameId } = useParams();
@@ -50,6 +51,7 @@ export default function HostGame() {
     question: null,
     answerCount: { answered: 0, total: 0 },
     reveal: null,
+    roundResponses: null,
     top: [],
     serverOffsetMs: 0
   });
@@ -77,6 +79,7 @@ export default function HostGame() {
       players: snap.players ?? prev.players,
       question: snap.question ?? prev.question,
       reveal: snap.reveal ?? prev.reveal,
+      roundResponses: snap.roundResponses ?? null,
       top: snap.top ?? prev.top,
       answerCount: snap.answerCount ?? prev.answerCount,
       serverOffsetMs
@@ -158,6 +161,7 @@ export default function HostGame() {
         currentIndex: q.index,
         question: q,
         reveal: null,
+        roundResponses: null,
         paused: false,
         pausedRemainingMs: null,
         answerCount: { answered: 0, total: prev.players.length }
@@ -171,6 +175,11 @@ export default function HostGame() {
     const onQuestionReveal = reveal => {
       soundEffects.reveal();
       setState(prev => ({ ...prev, phase: 'REVEAL', reveal }));
+    };
+
+    const onRoundResponses = responses => {
+      setState(prev => responses.questionIndex === prev.currentIndex
+        ? { ...prev, roundResponses: responses } : prev);
     };
 
     const onLeaderboard = top => {
@@ -220,6 +229,7 @@ export default function HostGame() {
     socket.on('question:show', onQuestionShow);
     socket.on('answer:count', onAnswerCount);
     socket.on('question:reveal', onQuestionReveal);
+    socket.on('question:responses', onRoundResponses);
     socket.on('leaderboard', onLeaderboard);
     socket.on('game:podium', onPodium);
     socket.on('game:paused', onPaused);
@@ -232,6 +242,7 @@ export default function HostGame() {
       socket.off('question:show', onQuestionShow);
       socket.off('answer:count', onAnswerCount);
       socket.off('question:reveal', onQuestionReveal);
+      socket.off('question:responses', onRoundResponses);
       socket.off('leaderboard', onLeaderboard);
       socket.off('game:podium', onPodium);
       socket.off('game:paused', onPaused);
@@ -528,10 +539,12 @@ export default function HostGame() {
               </h2>
             </Card>
             <RevealChart question={state.question} reveal={state.reveal} />
+            <RoundResponses round={state.roundResponses} />
           </div>
         ) : state.phase === 'LEADERBOARD' ? (
-          <div className="mx-auto w-full max-w-3xl">
+          <div className="mx-auto w-full max-w-3xl space-y-6">
             <Leaderboard players={state.top} />
+            <RoundResponses round={state.roundResponses} />
           </div>
         ) : (
           <div className="mx-auto w-full max-w-3xl space-y-6">
