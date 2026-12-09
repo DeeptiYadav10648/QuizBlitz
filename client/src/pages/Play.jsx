@@ -462,7 +462,9 @@ export default function Play() {
 
               <Card className="arena-question-card p-4">
                 <p className="font-display text-lg font-bold text-white leading-snug">
-                  {gameState.question.text}
+                  {gameState.question.projectorOnly
+                    ? 'Read the question on the host screen.'
+                    : gameState.question.text}
                 </p>
                 {remainingMs <= 0 && (
                   <p className="mt-2 text-xs font-semibold text-amber-300">
@@ -476,7 +478,7 @@ export default function Play() {
                   <input
                     type="text"
                     maxLength={200}
-                    autoFocus
+                    aria-label="Type your answer"
                     placeholder="Type your answer..."
                     value={textAnswer}
                     onChange={e => setTextAnswer(e.target.value)}
@@ -494,12 +496,13 @@ export default function Play() {
                 </form>
               ) : (
                 <div className="space-y-3">
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className={`grid gap-3 ${gameState.question.projectorOnly ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'}`}>
                     {(gameState.question.options || []).map((opt, idx) => (
                       <AnswerButton
                         key={opt.id}
                         index={idx}
                         text={opt.text}
+                        showText={!gameState.question.projectorOnly}
                         selected={selectedIds.includes(opt.id)}
                         disabled={!connected || submitting}
                         onClick={() =>

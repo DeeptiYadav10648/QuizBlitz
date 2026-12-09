@@ -42,3 +42,11 @@ The server remains a single active game owner. Multiple instance failover and re
 Both builds and 32 automated tests passed. The production demo served the compiled UI, client deep links, and the JSON API. A 300-player test against temporary MongoDB acknowledged all 300 last-second answers. Individual join latency was 829 ms p95, the full join batch took 5.225 s, and acknowledgement latency was 173 ms p95. Report pagination retained the game totals and CSV included all 300 players. These timings measure the single-machine demo.
 
 The PS04 PDF passed real text extraction and draft validation with a test provider response. Live outbound AI, Cloudinary, Atlas, and public deployment remain environment-dependent checks.
+
+## Player phones and quiz integrity
+
+Projector-only mode is enabled by default. During a question, the authenticated host receives the prompt, media and choice text. Player devices receive the timer, question type and numbered choice identifiers. Those identifiers map to shapes on the phone and contain no answer text. The same rule applies on reconnect. Use `PROJECTOR_ONLY_QUESTIONS=false` for remote games where everyone needs to read the question on their own device.
+
+Web apps cannot prevent operating-system screenshots, camera photos or Lens on another device. Projector-only mode limits what a screenshot of the player controller contains during the question.
+
+GitHub Actions installs from locked dependencies and runs the server and client tests and production builds independently. The default CI pipeline uses test doubles and needs no API or database credentials. Run the documented MongoDB and load checks separately for deployment verification.

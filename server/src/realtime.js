@@ -90,7 +90,7 @@ export function bindRealtime(io, games, auth) {
       socket.data.game = game;
       socket.data.player = player;
       game.playerConnected(player, socket.id);
-      await socket.join([rooms.game(game.id), rooms.player(player.playerId)]);
+      await socket.join([rooms.game(game.id), rooms.players(game.id), rooms.player(player.playerId)]);
       return game.snapshot(player);
     }));
 
