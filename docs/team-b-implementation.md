@@ -16,8 +16,9 @@
   - Provider questions are validated individually; invalid or unrequested types are discarded.
   - Responses return `{ jobId, draftQuestions, requestedCount, returnedCount, partial }`.
   - Unusable provider output returns `422 AI_INVALID_OUTPUT`; provider failures remain `502 AI_GENERATION_FAILED`.
-  - AI job records store source, difficulty, requested/returned counts, partial flag, token usage, and completion time.
+  - AI job records store source, source text, difficulty, requested/returned counts, partial flag, token usage, and completion time.
   - Multipart `types` accepts JSON arrays, repeated fields, or comma-separated strings.
+  - `POST /ai/jobs/:id/regenerate` replaces one draft in place using the retained source text.
 - `server/src/storage.js`
   - Added indexes for quiz updates, public library filtering, and AI job history.
 
@@ -28,8 +29,9 @@ The frontend PR already implements the quiz dashboard, drag-and-drop builder, qu
 - `client/src/components/builder/AIGenerateDrawer.jsx`
   - Handles `AI_INVALID_OUTPUT`.
   - Warns when the provider returns fewer drafts than requested.
+  - Regenerates an individual draft in place without shifting the server-side draft index.
 - `client/src/__tests__/builder.test.jsx`
-  - Covers option editing, single-correct selection, accepted-answer variants, AI draft approval, and partial responses.
+  - Covers option editing, single-correct selection, accepted-answer variants, AI draft approval, regeneration, stable draft indexes, and partial responses.
 
 ## Contracts other members rely on
 
@@ -38,6 +40,7 @@ The frontend PR already implements the quiz dashboard, drag-and-drop builder, qu
 | Quiz snapshot | `quiz.questions[]` is copied unchanged into `game.quizSnapshot` at launch. |
 | Autosave | `GET /quizzes/:id` and `PATCH /quizzes/:id` return an `ETag`; `PATCH` accepts `If-Match` and returns `412 STALE_REVISION`. |
 | AI response | `POST /ai/generate` returns `jobId`, validated `draftQuestions`, `requestedCount`, `returnedCount`, and `partial`. |
+| AI regeneration | `POST /ai/jobs/:id/regenerate` accepts `{questionIndex,type?}` and returns the replacement `draftQuestion`. |
 | Errors | `VALIDATION_ERROR`, `QUIZ_NOT_FOUND`, `STALE_REVISION`, `AI_UNAVAILABLE`, `AI_INVALID_OUTPUT`, `AI_GENERATION_FAILED`, `PDF_NO_TEXT`, `PDF_UNREADABLE`, `UNSUPPORTED_MEDIA`. |
 
 ## Tests
@@ -52,8 +55,8 @@ Current coverage for this work:
 
 - `server/test/quiz-contracts.test.js`: validation for all five question types.
 - `server/test/quiz-api.test.js`: CRUD, ownership, revisions, duplicate, library, filters.
-- `server/test/ai.test.js`: valid/partial/invalid AI output, type filtering, provider failures, PDF rejection.
-- `client/src/__tests__/builder.test.jsx`: builder editing and AI review flow.
+- `server/test/ai.test.js`: valid/partial/invalid AI output, type filtering, regeneration, provider failures, PDF rejection.
+- `client/src/__tests__/builder.test.jsx`: builder editing, AI review flow, and single-draft regeneration.
 
 ## Handoffs
 
@@ -64,7 +67,6 @@ Current coverage for this work:
 
 ## Remaining / out of scope
 
-- AI single-question regeneration (P2).
 - Asynchronous AI jobs and job listing.
 - Seed data for demo quizzes and finished games.
 - 300-player load test.

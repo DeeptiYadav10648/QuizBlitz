@@ -43,6 +43,12 @@ export const quizService = {
   async getAIJob(jobId) {
     return unwrap(await api.get(`/ai/jobs/${jobId}`));
   },
+  async regenerateAI(jobId, questionIndex, type) {
+    return unwrap(await api.post(`/ai/jobs/${jobId}/regenerate`, {
+      questionIndex,
+      ...(type ? { type } : {})
+    }));
+  },
   async listLibrary(params = {}) {
     return unwrap(await api.get('/library', { params }));
   },

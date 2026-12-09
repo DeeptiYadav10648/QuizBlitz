@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FileText, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Check, FileText, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quizService } from '../../services/quizService.js';
 import Button from '../common/Button.jsx';
@@ -16,6 +16,8 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
   const [difficulty, setDifficulty] = useState('medium');
   const [generating, setGenerating] = useState(false);
   const [drafts, setDrafts] = useState([]);
+  const [jobId, setJobId] = useState(null);
+  const [regeneratingId, setRegeneratingId] = useState(null);
   const [error, setError] = useState('');
 
   if (!open) return null;
@@ -51,7 +53,10 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
         types,
         difficulty
       });
-      setDrafts((data.draftQuestions || []).map((q, i) => ({ ...q, _draftId: `${Date.now()}_${i}` })));
+      setDrafts((data.draftQuestions || []).map((q, i) => ({
+        ...q, _jobIndex: i, _draftId: `${Date.now()}_${i}`
+      })));
+      setJobId(data.jobId || null);
       if (data.partial) {
         toast(
           `Only ${data.returnedCount} of ${data.requestedCount} requested drafts passed validation.`,
@@ -77,18 +82,45 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
   };
 
   const approveOne = draft => {
-    const { _draftId, ...clean } = draft;
+    const { _draftId, _jobIndex, ...clean } = draft;
     onApproveQuestions([clean]);
     setDrafts(prev => prev.filter(d => d._draftId !== _draftId));
     toast.success('Question added to quiz');
   };
 
   const approveAll = () => {
-    const clean = drafts.map(({ _draftId, ...rest }) => rest);
+    const clean = drafts.map(({ _draftId, _jobIndex, ...rest }) => rest);
     onApproveQuestions(clean);
     setDrafts([]);
     toast.success(`Added ${clean.length} questions to quiz`);
     onClose();
+  };
+
+  const regenerateOne = async (draft, index) => {
+    if (!jobId || regeneratingId) return;
+    const jobIndex = draft._jobIndex ?? index;
+    setRegeneratingId(draft._draftId);
+    try {
+      const data = await quizService.regenerateAI(jobId, jobIndex, draft.type);
+      setDrafts(prev =>
+        prev.map(item =>
+          item._draftId === draft._draftId
+            ? { ...data.draftQuestion, _jobIndex: jobIndex,
+              _draftId: `${Date.now()}_${jobIndex}_regen` }
+            : item
+        )
+      );
+      toast.success('Question regenerated');
+    } catch (err) {
+      const friendly = {
+        AI_JOB_NOT_READY: 'This draft can no longer be regenerated. Generate a new set.',
+        AI_INVALID_OUTPUT: 'The AI replacement failed validation. Try again.',
+        AI_GENERATION_FAILED: 'AI regeneration failed or timed out. Try again.'
+      };
+      toast.error(friendly[err.code] || err.message || 'Could not regenerate question');
+    } finally {
+      setRegeneratingId(null);
+    }
   };
 
   return (
@@ -232,7 +264,7 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
                 </Button>
               </div>
 
-              {drafts.map(draft => (
+              {drafts.map((draft, index) => (
                 <div
                   key={draft._draftId}
                   className="space-y-2 rounded-2xl border border-white/15 bg-white/5 p-3.5"
@@ -240,6 +272,19 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
                   <div className="flex items-center justify-between gap-2">
                     <Badge tone="violet">{draft.type}</Badge>
                     <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => regenerateOne(draft, index)}
+                        disabled={Boolean(regeneratingId)}
+                        className="rounded-lg bg-violet-500/20 p-1.5 text-violet-300 hover:bg-violet-500/30 disabled:opacity-40"
+                        title="Regenerate question"
+                      >
+                        <RefreshCw
+                          className={`h-4 w-4 ${
+                            regeneratingId === draft._draftId ? 'animate-spin' : ''
+                          }`}
+                        />
+                      </button>
                       <button
                         type="button"
                         onClick={() => approveOne(draft)}
