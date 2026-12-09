@@ -5,8 +5,11 @@
     "dev": "concurrently -n SERVER,CLIENT -c magenta,cyan \"npm run server\" \"npm run client\"",
     "server": "npm --prefix server run dev",
     "client": "npm --prefix client run dev",
-    "build": "npm --prefix client run build",
-    "test": "npm --prefix server test && npm --prefix client test"
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "test": "npm --prefix server test && npm --prefix client test",
+    "start": "npm --prefix server start",
+    "demo": "npm --prefix server run demo",
+    "setup": "npm ci --prefix server && npm ci --prefix client"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

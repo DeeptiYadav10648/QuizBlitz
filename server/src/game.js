@@ -2,6 +2,8 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { answerInput, digest, nickname, normalize, publicQuestion, requireCondition, token } from './contracts.js';
 
+import { compensatedResponseMs, grade } from './scoring.js';
+
 export const rooms = {
   game: id => 'game:' + id,
   host: id => 'host:' + id,
@@ -10,23 +12,6 @@ export const rooms = {
 
 // An epoch timestamp for the client, backed by a monotonic clock for gameplay.
 export const gameNow = () => Math.floor(performance.timeOrigin + performance.now());
-
-function grade(q, input, responseMs, previousStreak) {
-  const keys = q.options.filter(o => o.isCorrect).map(o => o.id);
-  if (q.type === 'POLL') return { correct: null, points: 0, streak: previousStreak };
-  const selected = input.optionIds ?? [];
-  const hits = selected.filter(id => keys.includes(id)).length;
-  const correct = q.type === 'TYPE_ANSWER'
-    ? q.acceptedAnswers.some(key => normalize(key) === normalize(input.text))
-    : hits === keys.length && hits === selected.length;
-  const credit = q.type === 'MULTI'
-    ? Math.max(0, (2 * hits - selected.length) / keys.length)
-    : Number(correct);
-  const streak = correct ? previousStreak + 1 : 0;
-  const speed = 1000 * q.pointsMultiplier * (1 - responseMs / (2000 * q.timeLimitSec));
-  const bonus = correct && q.pointsMultiplier ? Math.min(100 * (streak - 1), 500) : 0;
-  return { correct, points: Math.round(speed * credit) + bonus, streak };
-}
 
 export class GameService {
   games = new Map();
@@ -367,8 +352,8 @@ class LiveGame {
       ids.length > 0 && (q.type === 'MULTI' || ids.length === 1) &&
       new Set(ids).size === ids.length && ids.every(id => q.options.some(option => option.id === id)),
     400, 'VALIDATION_ERROR');
-    const responseMs = Math.round(Math.min(q.timeLimitSec * 1000,
-      Math.max(0, receivedAt - this.releasedAt - this.pausedTime - rtt / 2)));
+    const responseMs = compensatedResponseMs({ receivedAt, releasedAt: this.releasedAt,
+      pausedMs: this.pausedTime, rttMs: rtt, limitMs: q.timeLimitSec * 1000 });
     const result = grade(q, answer, responseMs, player.streak);
     player.answers.set(this.index, { ...result, responseMs, optionIds: ids, text: answer.text });
     this.waiting.delete(player.playerId);

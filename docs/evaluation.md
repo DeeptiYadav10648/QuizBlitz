@@ -1,0 +1,44 @@
+# PS04 evaluation runbook
+
+## Build and run before Atlas is configured
+
+Use Node.js 22.12 or newer. From the project root:
+
+```sh
+npm ci
+npm run setup
+npm run build
+npm test
+npm run demo
+```
+
+The root build checks and packages server JavaScript into `server/dist`, then builds the client into `client/dist`. You can also build either package with `npm --prefix server run build` or `npm --prefix client run build`. The demo serves that production build and Socket.IO together at `http://127.0.0.1:5080`. Use `DEMO_PORT` to change the loopback port. It launches a real temporary MongoDB database and seeds the Space Dash quiz. The first demo run may download a MongoDB binary. Set `MONGOMS_SYSTEM_BINARY` to use a compatible installed binary. Demo data is temporary.
+
+| Demo login | Value |
+|---|---|
+| Email | `host@quizblitz.test` |
+| Password | Generated at startup and printed in the local demo terminal |
+
+For persistent local or hosted MongoDB, copy `server/.env.example` to `server/.env` and set `MONGO_URI`, `MONGO_DB`, and a random `JWT_SECRET`. Set `CLIENT_URL` to the exact public frontend origin. Use `npm start` after building. It serves both packages on the configured `HOST` and `PORT` when `client/dist` is present. A separate frontend deployment can set `VITE_API_URL` and `VITE_SOCKET_URL` before building; leave the client environment unset for single-origin hosting.
+
+The dev command starts the source backend and Vite independently. For public testing, deploy with persistent MongoDB and your own host account. The loopback demo uses disposable credentials and ephemeral data. AI generation requires `AI_API_KEY` and `AI_MODEL`; optional image uploads use `CLOUDINARY_URL`. Keep credentials outside Git.
+
+## Check in order
+
+| Owner/scope | What to verify |
+|---|---|
+| Shared build | Start the production server. Request `/`, refresh a client route, and check `GET /api/v1/health/live` and `GET /api/v1/health/ready`. Unknown API paths should return JSON 404. |
+| A integration | Sign in as a host and check the authenticated `GET /api/v1/auth/me` contract. Anonymous hosting and access to other hosts' games should fail. |
+| B integration | Create and edit a quiz, paginate `GET /api/v1/quizzes?page=1&limit=20`, and check topic/PDF generation and draft review. The integration tests use provider fixtures. Use an AI key for a real provider call. |
+| C | Host Space Dash, join by PIN in a separate browser tab, submit one answer, refresh the player mid-question, disconnect/reconnect the host, and check reveal, podium and finalization. |
+| D | Check scoring and latency compensation, then compare report totals and the complete CSV. Request `GET /api/v1/games/:id/report?page=1&limit=20&sort=-score` for page one; summary and question totals span the entire game. |
+| E integration | Verify the arena and report render at phone and projector sizes. Visual feature ownership stays with Team E. |
+| Scale | Run `server/scripts/load-game.js` with `LOAD_SERVER_URL`, `LOAD_HOST_TOKEN` and `LOAD_QUIZ_ID`. It reports join p95, acknowledgement p95 and dropped/rejected answers. |
+
+The server remains a single active game owner. Multiple instance failover and recovery after a process restart remain design items. See [system design](system-design.md) for the persistence and scaling boundaries.
+
+## Verified locally
+
+Both builds and 32 automated tests passed. The production demo served the compiled UI, client deep links, and the JSON API. A 300-player test against temporary MongoDB acknowledged all 300 last-second answers. Individual join latency was 829 ms p95, the full join batch took 5.225 s, and acknowledgement latency was 173 ms p95. Report pagination retained the game totals and CSV included all 300 players. These timings measure the single-machine demo.
+
+The PS04 PDF passed real text extraction and draft validation with a test provider response. Live outbound AI, Cloudinary, Atlas, and public deployment remain environment-dependent checks.

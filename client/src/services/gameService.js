@@ -14,8 +14,8 @@ export const gameService = {
   async getById(id) {
     return unwrap(await api.get(`/games/${id}`));
   },
-  async getReport(id) {
-    return unwrap(await api.get(`/games/${id}/report`));
+  async getReport(id, params, signal) {
+    return unwrap(await api.get(`/games/${id}/report`, { params, signal }));
   },
   async downloadReportCsv(id) {
     const res = await api.get(`/games/${id}/report.csv`, { responseType: 'blob' });

@@ -8,6 +8,7 @@ import Navbar from '../components/common/Navbar.jsx';
 import Card from '../components/common/Card.jsx';
 import Input from '../components/common/Input.jsx';
 import Button from '../components/common/Button.jsx';
+import ArenaMascot from '../components/game/ArenaMascot.jsx';
 
 const NICKNAME_REGEX = /^[\p{L}\p{N} _-]+$/u;
 
@@ -75,7 +76,7 @@ export default function Join() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="arena-stage min-h-screen flex flex-col">
       <Navbar />
       <main className="flex flex-1 items-center justify-center px-4 py-12">
         <div className="w-full max-w-md space-y-5">
@@ -87,6 +88,7 @@ export default function Join() {
           </Link>
 
           <Card className="p-7">
+            <ArenaMascot className="arena-mascot-small mx-auto" />
             <div className="mb-6 text-center space-y-2">
               <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs font-bold tracking-widest text-violet-200">
                 <Sparkles className="h-3.5 w-3.5" /> PIN {validPin ? `${pin.slice(0, 3)} ${pin.slice(3)}` : 'INVALID'}

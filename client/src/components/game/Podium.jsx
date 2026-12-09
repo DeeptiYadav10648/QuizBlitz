@@ -100,7 +100,7 @@ export default function Podium({ topPlayers = [] }) {
             )}
 
             <div
-              className={`w-full ${slot.height} rounded-t-2xl border bg-gradient-to-b ${slot.bg} flex flex-col items-center justify-start pt-4 transition-opacity duration-300 ${
+              className={`arena-podium-block w-full ${slot.height} rounded-t-2xl border bg-gradient-to-b ${slot.bg} flex flex-col items-center justify-start pt-4 transition-opacity duration-300 ${
                 slot.player && slot.visible ? 'opacity-100' : 'opacity-25'
               }`}
             >

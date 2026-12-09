@@ -1,9 +1,13 @@
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
 import { MongoClient } from 'mongodb';
 import { z } from 'zod';
 import { createApplication } from './app.js';
 import { initializeStorage } from './storage.js';
 
 const env = z.object({
+  HOST: z.string().min(1).default('0.0.0.0'),
+  STATIC_DIR: z.string().min(1).optional(),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   CLIENT_URL: z.url().default('http://localhost:5173'),
   MONGO_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\//),
@@ -28,6 +32,8 @@ try {
   const db = mongo.db(settings.MONGO_DB);
   await initializeStorage(db);
   const { server, io, auth, drain } = createApplication(db, {
+    staticDir: settings.STATIC_DIR ? resolve(settings.STATIC_DIR) :
+      fileURLToPath(new URL('../../client/dist/', import.meta.url)),
     clientOrigin: new URL(settings.CLIENT_URL).origin,
     jwtSecret: settings.JWT_SECRET,
     graceMs: settings.ANSWER_GRACE_MS,
@@ -40,7 +46,7 @@ try {
     mediaConfigured: Boolean(settings.CLOUDINARY_URL)
   });
   await auth.bootstrap(settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD);
-  server.listen(settings.PORT, () => console.info('QuizBlitz backend listening on port', settings.PORT));
+  server.listen(settings.PORT, settings.HOST, () => console.info('QuizBlitz backend listening on port', settings.PORT));
   const stop = async () => {
     drain();
     await io.close();

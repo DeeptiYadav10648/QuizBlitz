@@ -16,6 +16,9 @@ const pagination = z.object({
   status: z.enum(['ACTIVE', 'ENDED', 'INTERRUPTED']).optional(),
   role: z.enum(['HOST', 'ADMIN']).optional(), isActive: z.enum(['true', 'false']).optional()
 });
+const reportQuery = pagination.pick({ page: true, limit: true }).extend({
+  sort: z.enum(['rank', '-rank', 'score', '-score', 'nickname', '-nickname']).default('rank')
+});
 const quizQuery = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -23,7 +26,7 @@ const quizQuery = z.object({
   search: z.string().max(100).optional(), subject: z.string().max(80).optional(),
   visibility: z.enum(['PRIVATE', 'PUBLIC']).optional()
 });
-const searchRegex = text => new RegExp(RegExp.escape(text), 'i');
+const searchRegex = text => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
 const summary = { questions: 0, passwordHash: 0 };
 const publicSummary = ({ _id, title, description, coverUrl, subject, questionCount }) =>
   ({ id: _id, title, description, coverUrl, subject, questionCount });
@@ -206,7 +209,10 @@ export function createApi({ db, games, auth, io, config, ready }) {
     const { quizSnapshot, ...game } = await ownGame(req);
     success(res, game);
   });
-  api.get('/games/:id/report', host, async (req, res) => success(res, await report(db, await ownGame(req))));
+  api.get('/games/:id/report', host, async (req, res) => {
+    const page = Object.keys(req.query).length ? reportQuery.parse(req.query) : undefined;
+    success(res, await report(db, await ownGame(req), page));
+  });
   api.get('/games/:id/report.csv', host, async (req, res) => {
     const game = await ownGame(req);
     res.attachment('quizblitz-' + game._id + '.csv').type('text/csv').send(csv(await report(db, game)));

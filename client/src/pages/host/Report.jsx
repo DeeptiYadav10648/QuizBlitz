@@ -31,50 +31,41 @@ export default function Report() {
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notReady, setNotReady] = useState(false);
+  const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState('rank');
   const [sortAsc, setSortAsc] = useState(true);
   const [downloading, setDownloading] = useState(false);
 
-  const loadReport = useCallback(async () => {
+  const loadReport = useCallback(async signal => {
     setLoading(true);
     setNotReady(false);
     try {
-      const data = await gameService.getReport(gameId);
-      setReport(data);
+      const data = await gameService.getReport(gameId, { page, limit: 20, sort: sortAsc ? sortBy : '-' + sortBy }, signal);
+      if (!signal?.aborted) setReport(data);
     } catch (err) {
+      if (signal?.aborted) return;
       if (err.code === 'REPORT_NOT_READY') {
         setNotReady(true);
       } else {
         toast.error(err.message || 'Failed to load report');
       }
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, [gameId]);
+  }, [gameId, page, sortAsc, sortBy]);
 
   useEffect(() => {
-    loadReport();
+    const controller = new AbortController();
+    loadReport(controller.signal);
+    return () => controller.abort();
   }, [loadReport]);
 
-  const summary = useMemo(() => {
-    if (!report) return null;
-    const activePlayers = (report.players || []).filter(p => !p.kicked);
-    const avgScore = activePlayers.length
-      ? Math.round(activePlayers.reduce((sum, p) => sum + p.score, 0) / activePlayers.length)
-      : 0;
-    const gradedQuestions = (report.questions || []).filter(q => q.accuracy !== null);
-    const avgAccuracy = gradedQuestions.length
-      ? Math.round(
-          (gradedQuestions.reduce((sum, q) => sum + q.accuracy, 0) / gradedQuestions.length) * 100
-        )
-      : 0;
-    return {
-      playerCount: report.playerCount ?? 0,
-      questionCount: (report.questions || []).length,
-      avgScore,
-      avgAccuracy
-    };
-  }, [report]);
+  const summary = report?.summary ?? (report && {
+    playerCount: report.playerCount,
+    questionCount: report.questions.length,
+    avgScore: 0,
+    avgAccuracy: 0
+  });
 
   const chartData = useMemo(() => {
     if (!report) return [];
@@ -86,26 +77,8 @@ export default function Report() {
     }));
   }, [report]);
 
-  const sortedPlayers = useMemo(() => {
-    if (!report) return [];
-    const list = [...(report.players || [])];
-    list.sort((a, b) => {
-      if (sortBy === 'nickname') {
-        return sortAsc
-          ? a.nickname.localeCompare(b.nickname)
-          : b.nickname.localeCompare(a.nickname);
-      }
-      if (sortBy === 'score') {
-        return sortAsc ? a.score - b.score : b.score - a.score;
-      }
-      const ra = a.rank ?? Number.MAX_SAFE_INTEGER;
-      const rb = b.rank ?? Number.MAX_SAFE_INTEGER;
-      return sortAsc ? ra - rb : rb - ra;
-    });
-    return list;
-  }, [report, sortBy, sortAsc]);
-
   const toggleSort = column => {
+    setPage(1);
     if (sortBy === column) {
       setSortAsc(prev => !prev);
     } else {
@@ -155,7 +128,7 @@ export default function Report() {
               persisted.
             </p>
             <div className="flex justify-center gap-3">
-              <Button onClick={loadReport} variant="secondary">
+              <Button onClick={() => loadReport()} variant="secondary">
                 <RefreshCw className="h-4 w-4" /> Retry
               </Button>
               <Link to={`/host/game/${gameId}`}>
@@ -300,11 +273,13 @@ export default function Report() {
                         Score <ArrowUpDown className="h-3.5 w-3.5" />
                       </button>
                     </th>
+                    <th className="px-5 py-3">Correct</th>
+                    <th className="px-5 py-3">Avg. time</th>
                     <th className="px-5 py-3">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/10">
-                  {sortedPlayers.map(p => (
+                  {report.players.map(p => (
                     <tr key={p.playerId} className="hover:bg-white/5">
                       <td className="px-5 py-3.5 font-display font-bold text-white">
                         {p.rank ? `#${p.rank}` : '—'}
@@ -313,6 +288,8 @@ export default function Report() {
                       <td className="px-5 py-3.5 font-display font-bold text-amber-300">
                         {p.score.toLocaleString()}
                       </td>
+                      <td className="px-5 py-3.5">{p.correctCount}</td>
+                      <td className="px-5 py-3.5">{((p.averageResponseMs ?? 0) / 1000).toFixed(2)}s</td>
                       <td className="px-5 py-3.5">
                         {p.kicked ? (
                           <Badge tone="rose">Kicked</Badge>
@@ -324,6 +301,13 @@ export default function Report() {
                   ))}
                 </tbody>
               </table>
+              {report.playerPagination?.totalPages > 1 && (
+                <nav aria-label="Player results pages" className="flex items-center justify-between gap-3 px-5 py-4">
+                  <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+                  <span className="text-sm text-slate-200">{page} / {report.playerPagination.totalPages}</span>
+                  <Button size="sm" variant="secondary" disabled={page >= report.playerPagination.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+                </nav>
+              )}
             </Card>
           </>
         ) : null}

@@ -1,3 +1,5 @@
+> For the build-first evaluator workflow, see [Evaluation runbook](docs/evaluation.md) and [System design](docs/system-design.md).
+
 # QuizBlitz — Live Quiz Arena
 
 > **A real-time multiplayer quiz platform supporting 300+ concurrent players with AI-powered question generation, server-authoritative scoring, and live leaderboards.**
