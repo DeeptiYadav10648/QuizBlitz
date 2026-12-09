@@ -120,6 +120,22 @@ test('maps provider failures and missing configuration to API errors', async t =
   );
 });
 
+test('maps exhausted OpenAI credits separately from invalid drafts and timeouts', async t => {
+  const db = createFakeDb();
+  const body = { topic: 'Arithmetic', count: 1, types: ['MCQ'] };
+  const provider = t.mock.method(globalThis, 'fetch', async () => new Response(
+    JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'Provider-only details' } }),
+    { status: 429 }
+  ));
+  await assert.rejects(() => generateDrafts(db, 'host-1', body, undefined, config),
+    error => error.status === 429 && error.code === 'AI_QUOTA_EXHAUSTED' &&
+      !error.message.includes('Provider-only details'));
+  assert.equal((await db.collection('aijobs').findOne({ status: 'FAILED' })).error, 'AI_QUOTA_EXHAUSTED');
+  provider.mock.mockImplementation(async () => { throw new DOMException('Deadline', 'TimeoutError'); });
+  await assert.rejects(() => generateDrafts(db, 'host-1', body, undefined, config),
+    error => error.status === 504 && error.code === 'AI_TIMEOUT');
+});
+
 test('rejects non-PDF uploads before calling the provider', async t => {
   const db = createFakeDb();
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => response([draft]));
