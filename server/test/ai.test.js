@@ -136,6 +136,16 @@ test('maps exhausted OpenAI credits separately from invalid drafts and timeouts'
     error => error.status === 504 && error.code === 'AI_TIMEOUT');
 });
 
+test('retries a temporary upstream outage once within the same deadline', async t => {
+  const db = createFakeDb();
+  const provider = t.mock.method(globalThis, 'fetch', async () => response([draft]));
+  provider.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  const result = await generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(result.returnedCount, 1);
+  assert.equal(provider.mock.callCount(), 2);
+  assert.equal(provider.mock.calls[0].arguments[1].signal, provider.mock.calls[1].arguments[1].signal);
+});
+
 test('rejects non-PDF uploads before calling the provider', async t => {
   const db = createFakeDb();
   const fetchMock = t.mock.method(globalThis, 'fetch', async () => response([draft]));

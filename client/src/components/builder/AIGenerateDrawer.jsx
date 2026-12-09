@@ -71,7 +71,7 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
         PDF_NO_TEXT: 'No extractable text found in that PDF (scanned PDFs are unsupported).',
         PDF_UNREADABLE: 'Could not read this PDF file.',
         AI_INVALID_OUTPUT: 'AI returned drafts that failed validation. Try fewer questions or different types.',
-        AI_QUOTA_EXHAUSTED: 'OpenAI API credits are exhausted. Check billing for the API project.',
+        AI_QUOTA_EXHAUSTED: 'The AI project has no available credits. Check provider billing.',
         AI_RATE_LIMITED: 'The AI provider rate limit was reached. Try again shortly.',
         AI_TIMEOUT: 'The AI provider timed out. Try requesting fewer questions.',
         AI_GENERATION_FAILED: 'The AI provider could not generate questions. Try again.'
@@ -118,7 +118,7 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
       const friendly = {
         AI_JOB_NOT_READY: 'This draft can no longer be regenerated. Generate a new set.',
         AI_INVALID_OUTPUT: 'The AI replacement failed validation. Try again.',
-        AI_QUOTA_EXHAUSTED: 'OpenAI API credits are exhausted. Check billing for the API project.',
+        AI_QUOTA_EXHAUSTED: 'The AI project has no available credits. Check provider billing.',
         AI_RATE_LIMITED: 'The AI provider rate limit was reached. Try again shortly.',
         AI_TIMEOUT: 'The AI provider timed out while regenerating this question. Try again.',
         AI_GENERATION_FAILED: 'The AI provider could not regenerate this question. Try again.'
