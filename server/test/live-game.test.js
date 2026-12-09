@@ -95,8 +95,12 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   const replacementHost = await client();
   const resumed = await command(replacementHost, 'host:authenticate', { gameId, token: 'demo-jwt' });
   assert.equal(resumed.data.paused, false);
+  assert.equal(resumed.data.roundResponses, undefined);
   const reveal = new Promise(resolve => rejoined.once('question:reveal', resolve));
   const result = new Promise(resolve => rejoined.once('answer:result', resolve));
+  const hostAnswers = new Promise(resolve => replacementHost.once('question:responses', resolve));
+  let leakedAnswers = false;
+  rejoined.on('question:responses', () => { leakedAnswers = true; });
   await command(other, 'answer:submit', { questionIndex: 0, optionIds: ['b'] });
   assert.equal(game.phase, 'QUESTION');
   const latencies = await Promise.all([last, ...additional].map(async player => {
@@ -111,6 +115,12 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   }
   assert.deepEqual((await reveal).correctIds, ['a']);
   assert.ok((await result).totalScore > 0);
+  const responses = await hostAnswers;
+  assert.deepEqual(responses.players.find(p => p.nickname === 'Player One').choices, ['4']);
+  assert.deepEqual(responses.players.find(p => p.nickname === 'Player Two').choices, ['3']);
+  assert.equal((await command(other, 'game:sync')).data.roundResponses, undefined);
+  assert.deepEqual((await command(replacementHost, 'game:sync')).data.roundResponses, responses);
+  assert.equal(leakedAnswers, false);
   await delay(110);
   assert.equal((await command(rejoined, 'answer:submit', { ...answer, optionIds: ['b'] })).error.code, 'ALREADY_ANSWERED');
   const final = new Promise(resolve => rejoined.once('final:rank', resolve));

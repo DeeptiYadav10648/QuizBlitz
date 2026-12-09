@@ -239,9 +239,10 @@ class LiveGame {
     if (this.phase === 'QUESTION') Object.assign(state, {
       question: this.questionView(), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - gameNow())
     });
-    if (this.phase === 'REVEAL') {
-      state.reveal = this.revealPayload;
-      if (!player) state.question = this.questionView();
+    if (this.phase === 'REVEAL') state.reveal = this.revealPayload;
+    if (!player && ['REVEAL', 'LEADERBOARD'].includes(this.phase)) {
+      state.question = this.questionView();
+      state.roundResponses = this.roundResponses;
     }
     if (this.phase === 'LEADERBOARD' || this.phase === 'PODIUM') state.top = this.top;
     if (player) {
@@ -387,10 +388,17 @@ class LiveGame {
     this.countTimer = undefined;
     const q = this.record.quizSnapshot[this.index];
     const results = [];
+    const responses = [];
+    const optionText = new Map(q.options.map(option => [option.id, option.text]));
     const distribution = Object.fromEntries(q.options.map(o => [o.id, 0]));
     for (const p of this.players.values()) {
       const answer = p.answers.get(this.index);
       if (p.kicked || p.pending) continue;
+      responses.push({
+        playerId: p.playerId, nickname: p.nickname, submitted: Boolean(answer),
+        choices: answer?.optionIds.map(id => optionText.get(id)) ?? [],
+        text: answer?.text, correct: answer?.correct
+      });
       if (!answer) {
         if (q.type !== 'POLL' && !p.pending && !p.kicked) {
           p.streak = 0;
@@ -405,11 +413,13 @@ class LiveGame {
       results.push({ playerId: p.playerId, ...answer });
     }
     this.rounds.set(this.index, { results, distribution });
+    this.roundResponses = { questionIndex: this.index, players: responses };
     this.revealPayload = { questionIndex: this.index, distribution,
       correctIds: q.options.filter(o => o.isCorrect).map(o => o.id),
       acceptedAnswers: q.type === 'TYPE_ANSWER' ? q.acceptedAnswers : undefined };
     this.setPhase('REVEAL');
     this.game('question:reveal', this.revealPayload);
+    this.host('question:responses', this.roundResponses);
     const ranks = new Map(this.ranking().map(p => [p.playerId, p.rank]));
     for (const player of this.players.values()) {
       if (player.pending || player.kicked || !player.sockets.size) continue;
