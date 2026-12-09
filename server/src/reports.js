@@ -5,13 +5,14 @@ const emptyMetrics = () => ({ correctCount: 0, incorrectCount: 0, answered: 0, e
 
 export async function report(db, game, pagination) {
   requireCondition(game.status === 'ENDED', 409, 'REPORT_NOT_READY');
-  const [players, rounds] = await Promise.all([
+  const [players, rounds, host] = await Promise.all([
     db.collection('players').find({ gameId: game._id }, {
       projection: { _id: 1, nickname: 1, score: 1, rank: 1, kicked: 1, streak: 1 }
     }).sort({ rank: 1, _id: 1 }).toArray(),
     db.collection('rounds').find({ gameId: game._id, index: { $in: game.finalIndices ?? [] } }, {
       projection: { 'results.text': 0, 'results.optionIds': 0 }
-    }).sort({ index: 1 }).toArray()
+    }).sort({ index: 1 }).toArray(),
+    game.hostId ? db.collection('users').findOne({ _id: game.hostId }, { projection: { name: 1 } }) : null
   ]);
   const playerMetrics = new Map(players.map(p => [p._id, emptyMetrics()]));
   const questions = rounds.map(round => {
@@ -63,7 +64,10 @@ export async function report(db, game, pagination) {
     visiblePlayers = sorted.slice((page - 1) * limit, page * limit);
     playerPagination = { page, limit, total: rows.length, totalPages: Math.ceil(rows.length / limit) };
   }
-  return { gameId: game._id, title: game.title, endedAt: game.endedAt, playerCount: rows.length,
+  const durationSec = game.startedAt && game.endedAt
+    ? Math.max(0, (new Date(game.endedAt) - new Date(game.startedAt)) / 1000) : null;
+  return { gameId: game._id, title: game.title, hostName: host?.name ?? null,
+    startedAt: game.startedAt ?? null, endedAt: game.endedAt, durationSec, playerCount: rows.length,
     summary, questions, hardest: [...gradedQuestions].sort((a, b) => a.accuracy - b.accuracy).slice(0, 3),
     players: visiblePlayers, ...(playerPagination && { playerPagination }) };
 }

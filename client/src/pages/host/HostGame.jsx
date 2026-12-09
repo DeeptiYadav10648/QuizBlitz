@@ -396,7 +396,7 @@ export default function HostGame() {
                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-300">
                   Join at {window.location.host}
                 </p>
-                <p className="arena-pin font-display text-5xl font-extrabold tracking-wider text-white sm:text-7xl">
+                <p className="arena-pin font-display text-5xl font-extrabold tracking-wider text-white sm:text-7xl lg:text-[100px]">
                   {state.pin ? `${state.pin.slice(0, 3)} ${state.pin.slice(3)}` : '------'}
                 </p>
               </div>
