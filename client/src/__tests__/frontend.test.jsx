@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -5,6 +6,8 @@ import AnswerButton from '../components/game/AnswerButton.jsx';
 import TimerRing from '../components/game/TimerRing.jsx';
 import Landing from '../pages/Landing.jsx';
 import Join from '../pages/Join.jsx';
+import Login from '../pages/Login.jsx';
+import Register from '../pages/Register.jsx';
 import { AuthContext } from '../contexts/AuthContext.jsx';
 
 function renderWithProviders(ui, { initialEntries = ['/'] } = {}) {
@@ -19,9 +22,11 @@ function renderWithProviders(ui, { initialEntries = ['/'] } = {}) {
   };
 
   return render(
-    <AuthContext.Provider value={authValue}>
-      <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
-    </AuthContext.Provider>
+    <StrictMode>
+      <AuthContext.Provider value={authValue}>
+        <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+      </AuthContext.Provider>
+    </StrictMode>
   );
 }
 
@@ -70,5 +75,41 @@ describe('QuizBlitz Frontend Components & Flows', () => {
     fireEvent.change(nicknameInput, { target: { value: 'A' } });
     fireEvent.click(screen.getByRole('button', { name: /enter arena/i }));
     expect(screen.getByText(/2 to 15 characters/i)).toBeInTheDocument();
+  });
+
+  it('renders Login cleanly in StrictMode without console errors or duplicate DOM IDs', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = renderWithProviders(
+      <Routes>
+        <Route path="/login" element={<Login />} />
+      </Routes>,
+      { initialEntries: ['/login'] }
+    );
+
+    const ids = [...container.querySelectorAll('[id]')].map(el => el.getAttribute('id'));
+    expect(new Set(ids).size).toBe(ids.length);
+
+    fireEvent.click(screen.getByRole('button', { name: /^login$/i }));
+    expect(screen.getByText(/enter a valid email address/i)).toBeInTheDocument();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it('renders Register cleanly in StrictMode without console errors or duplicate DOM IDs', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { container } = renderWithProviders(
+      <Routes>
+        <Route path="/register" element={<Register />} />
+      </Routes>,
+      { initialEntries: ['/register'] }
+    );
+
+    const ids = [...container.querySelectorAll('[id]')].map(el => el.getAttribute('id'));
+    expect(new Set(ids).size).toBe(ids.length);
+
+    fireEvent.click(screen.getByRole('button', { name: /create account/i }));
+    expect(screen.getByText(/name must be between 1 and 80 characters/i)).toBeInTheDocument();
+    expect(errorSpy).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
