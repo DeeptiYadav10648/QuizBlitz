@@ -7,7 +7,7 @@ import { ApiError, requireCondition } from './contracts.js';
 export const email = z.string().trim().toLowerCase().pipe(z.email());
 export const password = z.string().min(8).refine(value => Buffer.byteLength(value) <= 72);
 export const credentials = z.object({ email, password });
-export const registration = credentials.extend({ name: z.string().trim().min(1).max(80) });
+export const registration = credentials.extend({ password: password.regex(/[A-Z]/, 'Include an uppercase letter').regex(/[a-z]/, 'Include a lowercase letter').regex(/[0-9]/, 'Include a number').regex(/[^A-Za-z0-9\s]/, 'Include a special character'), name: z.string().trim().min(1).max(80) });
 
 export function userView({ _id, name, email, role, isActive }) {
   return { id: _id, name, email, role, isActive };
