@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+    background: radial-gradient(circle at 18% 12%, rgba(124, 58, 237, 0.28), transparent 40%),
+      radial-gradient(circle at 82% 20%, rgba(56, 189, 248, 0.16), transparent 36%),
+      radial-gradient(circle at 50% 90%, rgba(168, 85, 247, 0.18), transparent 45%),
+      linear-gradient(160deg, #070419 0%, #110933 48%, #1a0d47 100%);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+}
+
+@layer components {
+  .arena-glass {
+    background: linear-gradient(145deg, rgba(30, 20, 82, 0.78), rgba(16, 10, 48, 0.88));
+    backdrop-filter: blur(18px);
+    border: 1px solid rgba(139, 92, 246, 0.28);
+    box-shadow: 0 20px 50px rgba(4, 2, 18, 0.55);
+  }
+
+  .arena-btn-primary {
+    background: linear-gradient(135deg, #7c3aed 0%, #6d28d9 50%, #9333ea 100%);
+    box-shadow: 0 8px 26px rgba(124, 58, 237, 0.45);
+  }
+
+  .arena-btn-primary:hover:not(:disabled) {
+    filter: brightness(1.08);
+    box-shadow: 0 10px 30px rgba(147, 51, 234, 0.58);
+  }
+}

@@ -1,0 +1,31 @@
+import { api, unwrap } from './api.js';
+
+export const gameService = {
+  async launch(quizId, idempotencyKey) {
+    const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
+    return unwrap(await api.post('/games', { quizId }, { headers }));
+  },
+  async join(pin, nickname) {
+    return unwrap(await api.post(`/games/${pin}/join`, { nickname }));
+  },
+  async list(params = {}) {
+    return unwrap(await api.get('/games', { params }));
+  },
+  async getById(id) {
+    return unwrap(await api.get(`/games/${id}`));
+  },
+  async getReport(id) {
+    return unwrap(await api.get(`/games/${id}/report`));
+  },
+  async downloadReportCsv(id) {
+    const res = await api.get(`/games/${id}/report.csv`, { responseType: 'blob' });
+    const url = URL.createObjectURL(res.data);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `quizblitz-${id}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+};
