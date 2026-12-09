@@ -44,7 +44,7 @@ export default function Login() {
         err.code === 'UNAUTHORIZED'
           ? 'Invalid email or password.'
           : err.code === 'RATE_LIMITED'
-            ? 'Too many attempts. Please wait a minute and try again.'
+            ? 'Too many attempts. Please try again later (limit: 5 per 15 minutes).'
             : err.message;
       toast.error(msg);
       setErrors({ form: msg });

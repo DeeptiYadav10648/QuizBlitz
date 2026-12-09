@@ -32,6 +32,9 @@ export default function Register() {
     } else if (byteLen > 72) {
       next.password = 'Password must be 72 bytes or fewer';
     }
+    if (!next.password && (!/[A-Z]/.test(password) || !/[a-z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password))) {
+      next.password = 'Include uppercase, lowercase, a number and a special character';
+    }
     if (confirmPassword !== password) {
       next.confirmPassword = 'Passwords do not match';
     }
@@ -56,7 +59,7 @@ export default function Register() {
         err.code === 'EMAIL_TAKEN'
           ? 'An account with this email already exists.'
           : err.code === 'RATE_LIMITED'
-            ? 'Too many signup attempts. Please wait a minute.'
+            ? 'Too many signup attempts. Please try again later (limit: 3 per hour).'
             : err.message;
       toast.error(msg);
       setErrors({ form: msg });
@@ -122,7 +125,7 @@ export default function Register() {
                 value={password}
                 onChange={e => setPassword(e.target.value)}
                 error={errors.password}
-                hint="8–72 characters. Used with bcrypt + session-backed JWT."
+                hint="At least 8 characters, max 72 bytes; include uppercase, lowercase, number and special character."
               />
 
               <Input

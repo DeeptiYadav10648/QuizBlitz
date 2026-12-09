@@ -97,6 +97,17 @@ export default function Admin() {
     }
   };
 
+  const changeUserRole = async (target, role) => {
+    if (role === target.role || !window.confirm(`Change ${target.name} to ${role}? Existing sessions will be revoked.`)) return;
+    try {
+      await adminService.setUserRole(target.id, role);
+      await loadUsers();
+      toast.success('User role updated');
+    } catch (err) {
+      toast.error(err.message || 'Could not update user role');
+    }
+  };
+
   const submitModeration = async e => {
     e.preventDefault();
     if (!moderateTarget) return;
@@ -235,7 +246,12 @@ export default function Admin() {
                           <td className="px-5 py-3.5 font-semibold text-white">{u.name}</td>
                           <td className="px-5 py-3.5 text-slate-300">{u.email}</td>
                           <td className="px-5 py-3.5">
-                            <Badge tone={u.role === 'ADMIN' ? 'amber' : 'violet'}>{u.role}</Badge>
+                            <select aria-label={`Role for ${u.name}`} value={u.role} disabled={isSelf}
+                              onChange={e => changeUserRole(u, e.target.value)}
+                              className="rounded-lg border border-white/20 bg-slate-900 px-2 py-1 text-white disabled:opacity-60">
+                              <option value="HOST">HOST</option>
+                              <option value="ADMIN">ADMIN</option>
+                            </select>
                           </td>
                           <td className="px-5 py-3.5">
                             <Badge tone={u.isActive ? 'emerald' : 'rose'}>

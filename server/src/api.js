@@ -68,7 +68,8 @@ export function createApi({ db, games, auth, io, config, ready }) {
   };
   const host = [authenticate, role('HOST')];
   const admin = [authenticate, role('ADMIN')];
-  const authLimit = limiter(15, 60000);
+  const loginLimit = limiter(5, 15 * 60000);
+  const registerLimit = limiter(3, 60 * 60000);
   const joinLimit = limiter(340, 60000);
   const aiLimit = limiter(10, 60000);
   const mediaLimit = limiter(30, 60000);
@@ -94,8 +95,8 @@ export function createApi({ db, games, auth, io, config, ready }) {
     success(res, { status: 'ready' });
   });
 
-  api.post('/auth/register', authLimit, async (req, res) => success(res, await auth.register(req.body), 201));
-  api.post('/auth/login', authLimit, async (req, res) => success(res, await auth.login(req.body)));
+  api.post('/auth/register', registerLimit, async (req, res) => success(res, await auth.register(req.body), 201));
+  api.post('/auth/login', loginLimit, async (req, res) => success(res, await auth.login(req.body)));
   api.post('/auth/logout', authenticate, async (req, res) => {
     await auth.logout(req.user.sessionId);
     for (const socket of io.sockets.sockets.values()) {
@@ -222,10 +223,11 @@ export function createApi({ db, games, auth, io, config, ready }) {
   api.patch('/admin/users/:id', admin, async (req, res) => {
     const userId = id.parse(req.params.id);
     requireCondition(userId !== req.user._id, 409, 'CANNOT_MODIFY_SELF');
-    const { isActive } = z.object({ isActive: z.boolean() }).parse(req.body);
-    const updated = await users.findOneAndUpdate({ _id: userId }, { $set: { isActive } }, { returnDocument: 'after' });
+    const patch = z.strictObject({ isActive: z.boolean().optional(), role: z.enum(['HOST', 'ADMIN']).optional() })
+      .refine(value => Object.keys(value).length > 0).parse(req.body);
+    const updated = await users.findOneAndUpdate({ _id: userId }, { $set: patch }, { returnDocument: 'after' });
     requireCondition(updated, 404, 'USER_NOT_FOUND');
-    if (!isActive) {
+    if (patch.isActive === false || patch.role !== undefined) {
       await auth.revokeUser(userId);
       for (const socket of io.sockets.sockets.values()) {
         if (socket.data.userId === userId) socket.disconnect();
