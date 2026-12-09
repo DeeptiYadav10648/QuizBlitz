@@ -21,6 +21,7 @@ const env = z.object({
   CLOUDINARY_URL: z.string().optional(),
   ANSWER_GRACE_MS: z.coerce.number().int().min(0).max(2000).default(500),
   MAX_PLAYERS_PER_GAME: z.coerce.number().int().min(1).max(300).default(300),
+  PROJECTOR_ONLY_QUESTIONS: z.enum(['true', 'false']).default('true'),
   BLOCKED_NICKNAMES: z.string().default(''),
   TRUST_PROXY: z.enum(['true', 'false']).default('false')
 }).safeParse(process.env);
@@ -38,6 +39,7 @@ try {
     jwtSecret: settings.JWT_SECRET,
     graceMs: settings.ANSWER_GRACE_MS,
     maxPlayers: settings.MAX_PLAYERS_PER_GAME,
+    projectorOnly: settings.PROJECTOR_ONLY_QUESTIONS === 'true',
     blockedNames: settings.BLOCKED_NICKNAMES.split(',').map(name => name.trim().toLowerCase()).filter(Boolean),
     trustProxy: settings.TRUST_PROXY === 'true',
     aiBaseUrl: settings.AI_BASE_URL.replace(/\/+$/, ''),
