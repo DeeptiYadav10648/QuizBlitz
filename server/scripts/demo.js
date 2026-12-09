@@ -10,7 +10,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invali
 const origin = 'http://127.0.0.1:' + port;
 const mongo = await MongoMemoryServer.create();
 const email = 'host@quizblitz.test';
-const password = randomBytes(18).toString('base64url');
+const password = 'Qb1!' + randomBytes(18).toString('base64url');
 
 async function request(route, body, token) {
   const response = await fetch(origin + '/api/v1' + route, {
