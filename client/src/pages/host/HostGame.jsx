@@ -31,6 +31,7 @@ import TimerRing from '../../components/game/TimerRing.jsx';
 import RevealChart from '../../components/game/RevealChart.jsx';
 import Leaderboard from '../../components/game/Leaderboard.jsx';
 import Podium from '../../components/game/Podium.jsx';
+import ArenaScene from '../../components/game/ArenaScene.jsx';
 
 export default function HostGame() {
   const { gameId } = useParams();
@@ -63,7 +64,7 @@ export default function HostGame() {
     if (!snap) return;
     const serverOffsetMs =
       typeof snap.serverTime === 'number' ? snap.serverTime - Date.now() : 0;
-    setState(prev => ({
+    setState(prev => (snap.stateVersion < prev.stateVersion ? prev : {
       ...prev,
       phase: snap.phase || prev.phase,
       pin: snap.pin || prev.pin,
@@ -74,13 +75,10 @@ export default function HostGame() {
         typeof snap.remainingMs === 'number' && snap.paused ? snap.remainingMs : null,
       locked: Boolean(snap.locked),
       players: snap.players ?? prev.players,
-      question: snap.question ?? (snap.phase === 'QUESTION' ? prev.question : prev.question),
+      question: snap.question ?? prev.question,
       reveal: snap.reveal ?? prev.reveal,
       top: snap.top ?? prev.top,
-      answerCount: {
-        answered: prev.answerCount.answered,
-        total: snap.playerCount ?? snap.players?.length ?? prev.answerCount.total
-      },
+      answerCount: snap.answerCount ?? prev.answerCount,
       serverOffsetMs
     }));
   }, []);
@@ -120,6 +118,7 @@ export default function HostGame() {
 
   const { socketRef, connected, emitAck } = useSocket({
     enabled: Boolean(gameId && token),
+    connectionKey: gameId,
     onConnect: handleConnect
   });
 
@@ -128,11 +127,16 @@ export default function HostGame() {
     if (!socket) return undefined;
 
     const onGameState = s => {
+      if (s.gameId) {
+        applySnapshot(s);
+        return;
+      }
       setState(prev => ({
         ...prev,
         phase: s.phase ?? prev.phase,
         currentIndex: s.currentIndex ?? prev.currentIndex,
         stateVersion: s.stateVersion ?? prev.stateVersion,
+        serverOffsetMs: typeof s.serverTime === 'number' ? s.serverTime - Date.now() : prev.serverOffsetMs,
         paused: s.paused ?? prev.paused,
         locked: s.locked ?? prev.locked
       }));
@@ -161,7 +165,7 @@ export default function HostGame() {
     };
 
     const onAnswerCount = count => {
-      setState(prev => ({ ...prev, answerCount: count }));
+      setState(prev => count.questionIndex === prev.currentIndex ? { ...prev, answerCount: count } : prev);
     };
 
     const onQuestionReveal = reveal => {
@@ -234,7 +238,7 @@ export default function HostGame() {
       socket.off('game:resumed', onResumed);
       socket.off('game:ended', onEnded);
     };
-  }, [socketRef]);
+  }, [socketRef, applySnapshot]);
 
   const { remainingMs } = useCountdown({
     deadlineAt: state.question?.deadlineAt,
@@ -246,13 +250,13 @@ export default function HostGame() {
   const runCommand = async (event, payload = {}, useVersion = true) => {
     try {
       const body = {
-        requestId: crypto.randomUUID(),
+        requestId: Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16)).join('-'),
         ...(useVersion ? { expectedStateVersion: state.stateVersion } : {}),
         ...payload
       };
       const result = await emitAck(event, body);
       if (typeof result?.stateVersion === 'number') {
-        setState(prev => ({ ...prev, stateVersion: result.stateVersion }));
+        setState(prev => ({ ...prev, stateVersion: Math.max(prev.stateVersion, result.stateVersion) }));
       }
       return result;
     } catch (err) {
@@ -277,7 +281,7 @@ export default function HostGame() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="arena-stage min-h-screen flex flex-col">
       {/* Projector Top Control Bar */}
       <header className="border-b border-white/10 bg-[#09061E]/90 px-4 py-3 backdrop-blur-xl sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
@@ -364,6 +368,7 @@ export default function HostGame() {
       </header>
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col justify-center px-4 py-8 sm:px-6">
+        <ArenaScene phase={state.phase} round={state.currentIndex}>
         {authError ? (
           <Card className="mx-auto max-w-md space-y-4 p-7 text-center">
             <p className="text-base font-semibold text-rose-300">{authError}</p>
@@ -380,7 +385,7 @@ export default function HostGame() {
                 <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-300">
                   Join at {window.location.host}
                 </p>
-                <p className="font-display text-6xl font-extrabold tracking-widest text-white sm:text-7xl">
+                <p className="arena-pin font-display text-5xl font-extrabold tracking-wider text-white sm:text-7xl">
                   {state.pin ? `${state.pin.slice(0, 3)} ${state.pin.slice(3)}` : '------'}
                 </p>
               </div>
@@ -475,7 +480,7 @@ export default function HostGame() {
               </div>
             )}
 
-            <Card className="p-8 text-center space-y-5">
+            <Card className="arena-question-card p-8 text-center space-y-5">
               <h1 className="font-display text-3xl font-bold leading-tight text-white sm:text-5xl">
                 {state.question.text}
               </h1>
@@ -551,6 +556,7 @@ export default function HostGame() {
             </div>
           </div>
         )}
+        </ArenaScene>
       </main>
 
       <Modal

@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
 import confetti from 'canvas-confetti';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { Crown, Medal } from 'lucide-react';
 import { soundEffects } from '../../utils/soundEffects.js';
 
 export default function Podium({ topPlayers = [] }) {
   const [step, setStep] = useState(0);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
+    if (reduceMotion) {
+      setStep(3);
+      return undefined;
+    }
     setStep(0);
     const t1 = setTimeout(() => setStep(1), 450);
     const t2 = setTimeout(() => setStep(2), 1100);
@@ -26,7 +31,7 @@ export default function Podium({ topPlayers = [] }) {
       clearTimeout(t2);
       clearTimeout(t3);
     };
-  }, [topPlayers]);
+  }, [topPlayers, reduceMotion]);
 
   const first = topPlayers.find(p => p.rank === 1) || topPlayers[0];
   const second = topPlayers.find(p => p.rank === 2) || topPlayers[1];
@@ -73,7 +78,7 @@ export default function Podium({ topPlayers = [] }) {
           <div key={slot.rank} className="flex flex-col items-center">
             {slot.player && slot.visible ? (
               <motion.div
-                initial={{ opacity: 0, y: 24, scale: 0.92 }}
+                initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.92 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 transition={{ duration: 0.4 }}
                 className="mb-3 text-center w-full"
