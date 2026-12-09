@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { Server } from 'socket.io';
 import { io as connect } from 'socket.io-client';
 import { GameService } from '../src/game.js';
 import { bindRealtime } from '../src/realtime.js';
 
-test('authenticated host, hidden answers, duplicate submission, reconnect and durable finalization', async t => {
+const playerCount = process.env.QUIZBLITZ_SOCKET_LOAD === '1' ? 300 : 3;
+
+test('authenticated host, hidden scores, duplicate submission, reconnect and finalization', { timeout: 30000 }, async t => {
   const server = createServer();
   const io = new Server(server);
   const batches = [];
@@ -30,7 +33,7 @@ test('authenticated host, hidden answers, duplicate submission, reconnect and du
   t.after(async () => {
     for (const socket of clients) socket.disconnect();
     for (const game of games.games.values()) {
-      for (const timer of ['phaseTimer', 'hostTimeout', 'rosterTimer', 'countTimer']) clearTimeout(game[timer]);
+      for (const timer of ['phaseTimer', 'hostTimeout', 'rosterTimer', 'countTimer', 'idleTimer']) clearTimeout(game[timer]);
     }
     await io.close();
   });
@@ -51,14 +54,26 @@ test('authenticated host, hidden answers, duplicate submission, reconnect and du
   const game = games.byId(gameId);
   const first = await game.join('Player One');
   const second = await game.join('Player Two');
+  const third = await game.join('Player Three');
   const host = await client();
   const player = await client();
   const other = await client();
+  const last = await client();
   const command = (socket, event, data = {}) => socket.timeout(2500).emitWithAck(event, data);
   assert.equal((await command(player, 'host:start')).error.code, 'UNAUTHORIZED');
   assert.equal((await command(host, 'host:authenticate', { gameId, token: 'demo-jwt' })).data.phase, 'LOBBY');
   await command(player, 'player:connect', { pin, playerToken: first.playerToken });
   await command(other, 'player:connect', { pin, playerToken: second.playerToken });
+  await command(last, 'player:connect', { pin, playerToken: third.playerToken });
+  const additional = [];
+  for (let first = 4; first <= playerCount; first += 25) {
+    additional.push(...await Promise.all(Array.from({ length: Math.min(25, playerCount - first + 1) }, async (_, offset) => {
+      const session = await game.join('Player ' + (first + offset));
+      const player = await client();
+      assert.equal((await command(player, 'player:connect', { pin, playerToken: session.playerToken })).success, true);
+      return player;
+    })));
+  }
   const shown = new Promise(resolve => player.once('question:show', resolve));
   await command(host, 'host:start');
   const question = await shown;
@@ -70,10 +85,10 @@ test('authenticated host, hidden answers, duplicate submission, reconnect and du
   const rejoined = await client();
   const state = await command(rejoined, 'player:connect', { pin, playerToken: first.playerToken });
   assert.equal(state.data.submitted, true);
-  const originalScore = state.data.score;
-  assert.ok(originalScore > 0);
+  assert.equal(state.data.score, 0);
+  assert.equal(state.data.result, undefined);
   assert.equal((await command(rejoined, 'answer:submit', answer)).data.accepted, true);
-  assert.equal((await command(rejoined, 'game:sync')).data.score, originalScore);
+  assert.equal((await command(rejoined, 'game:sync')).data.score, 0);
   const paused = new Promise(resolve => rejoined.once('game:paused', resolve));
   host.disconnect();
   assert.ok((await paused).remainingMs > 0);
@@ -81,13 +96,33 @@ test('authenticated host, hidden answers, duplicate submission, reconnect and du
   const resumed = await command(replacementHost, 'host:authenticate', { gameId, token: 'demo-jwt' });
   assert.equal(resumed.data.paused, false);
   const reveal = new Promise(resolve => rejoined.once('question:reveal', resolve));
+  const result = new Promise(resolve => rejoined.once('answer:result', resolve));
   await command(other, 'answer:submit', { questionIndex: 0, optionIds: ['b'] });
+  assert.equal(game.phase, 'QUESTION');
+  const latencies = await Promise.all([last, ...additional].map(async player => {
+    const started = performance.now();
+    const ack = await command(player, 'answer:submit', { questionIndex: 0, optionIds: ['b'] });
+    assert.equal(ack.data?.accepted, true);
+    return performance.now() - started;
+  }));
+  if (additional.length) {
+    latencies.sort((a, b) => a - b);
+    t.diagnostic(`300 connected players, ${latencies.length} simultaneous answer acknowledgements, p95 ${Math.round(latencies[Math.ceil(latencies.length * 0.95) - 1])} ms (local, database substituted)`);
+  }
   assert.deepEqual((await reveal).correctIds, ['a']);
+  assert.ok((await result).totalScore > 0);
+  await delay(110);
+  assert.equal((await command(rejoined, 'answer:submit', { ...answer, optionIds: ['b'] })).error.code, 'ALREADY_ANSWERED');
   const final = new Promise(resolve => rejoined.once('final:rank', resolve));
   assert.equal((await command(replacementHost, 'host:next')).success, true);
   assert.equal((await final).rank, 1);
+  assert.equal(game.phase, 'PODIUM');
+  await delay(110);
+  assert.equal((await command(replacementHost, 'host:next', { expectedStateVersion: game.version - 1 })).error.code, 'STALE_STATE');
+  await delay(110);
+  assert.equal((await command(replacementHost, 'host:next')).success, true);
   assert.equal(batches.length, 1);
-  assert.equal(batches[0][2].length, 2);
+  assert.equal(batches[0][2].length, playerCount);
   assert.equal(finishes.length, 1);
   assert.equal(games.games.size, 0);
 });

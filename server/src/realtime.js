@@ -1,7 +1,7 @@
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import { ApiError, id, pin, requireCondition } from './contracts.js';
-import { rooms } from './game.js';
+import { gameNow, rooms } from './game.js';
 
 const hostBinding = z.object({ gameId: id, token: z.string().max(4096) });
 const playerBinding = z.object({ pin, playerToken: z.string().length(43) });
@@ -15,13 +15,16 @@ const errorCode = error => error instanceof ApiError ? error.code :
 export function bindRealtime(io, games, auth) {
   io.on('connection', socket => {
     const limited = new Map();
-    let rtt = 0;
+    const samples = [];
     let binding = false;
     const probe = setInterval(() => {
       if (!socket.data.game) return;
       const issued = performance.now();
       socket.timeout(1000).emit('latency:probe', { serverTime: Date.now() }, error => {
-        if (!error) rtt = Math.min(500, performance.now() - issued);
+        if (!error) {
+          if (samples.length === 5) samples.shift();
+          samples.push(Math.min(500, performance.now() - issued));
+        }
       });
     }, 10000);
 
@@ -38,13 +41,14 @@ export function bindRealtime(io, games, auth) {
           input = {};
         }
         try {
-          const result = await action(input ?? {}, Date.now());
+          const result = await action(input ?? {}, gameNow());
           if (typeof ack === 'function') ack({ success: true, data: result });
+          else if (event === 'answer:submit') socket.emit('answer:ack', result);
         } catch (error) {
           const code = errorCode(error);
           if (code === 'SERVER_ERROR') console.error(error);
           if (typeof ack === 'function') ack({ success: false, error: { code } });
-          if (event === 'answer:submit') socket.emit('answer:ack', { accepted: false,
+          else if (event === 'answer:submit') socket.emit('answer:ack', { accepted: false,
             questionIndex: Number.isInteger(input?.questionIndex) ? input.questionIndex : undefined, code });
         }
       });
@@ -75,7 +79,7 @@ export function bindRealtime(io, games, auth) {
       socket.data.userId = user._id;
       game.hostSockets.add(socket.id);
       await socket.join([rooms.game(gameId), rooms.host(gameId)]);
-      if (game.paused && !game.finishing) game.resume();
+      if (game.paused && game.pauseReason === 'HOST_DISCONNECTED' && !game.finishing) game.resume();
       return game.snapshot();
     }));
 
@@ -85,9 +89,8 @@ export function bindRealtime(io, games, auth) {
       const player = game.playerForToken(playerToken);
       socket.data.game = game;
       socket.data.player = player;
-      player.sockets.add(socket.id);
+      game.playerConnected(player, socket.id);
       await socket.join([rooms.game(game.id), rooms.player(player.playerId)]);
-      game.roster();
       return game.snapshot(player);
     }));
 
@@ -104,9 +107,7 @@ export function bindRealtime(io, games, auth) {
       limit('answer', 100);
       const { game, player } = socket.data;
       requireCondition(game && player, 401, 'UNAUTHORIZED');
-      const result = game.submit(player, input, receivedAt, rtt);
-      socket.emit('answer:ack', result);
-      return result;
+      return game.submit(player, input, receivedAt, samples.length ? Math.min(...samples) : 0);
     });
 
     handle('ping', input => {
@@ -115,48 +116,25 @@ export function bindRealtime(io, games, auth) {
     });
 
     const commands = {
-      start(game) {
-        requireCondition(game.phase === 'LOBBY' && [...game.players.values()].some(p => !p.kicked && p.sockets.size),
-          409, 'INVALID_PHASE');
-        game.locked = true;
-        game.question();
-      },
-      next(game) {
-        requireCondition(['REVEAL', 'LEADERBOARD', 'PODIUM'].includes(game.phase), 409, 'INVALID_PHASE');
-        if (game.phase === 'PODIUM') return game.finish();
-        if (game.phase === 'LEADERBOARD') return game.question();
-        if (game.index === game.record.quizSnapshot.length - 1) {
-          game.podium();
-          return game.finish('COMPLETED');
-        }
-        game.leaderboard();
-      },
-      skip(game) {
-        requireCondition(game.phase === 'QUESTION' && !game.paused, 409, 'INVALID_PHASE');
-        game.reveal();
-      },
+      start: game => game.start(),
+      next: game => game.advance(),
+      skip: game => game.skip(),
       kick(game, { playerId }) {
         const player = game.players.get(playerId);
         requireCondition(player && !player.pending && !player.kicked, 404, 'PLAYER_NOT_FOUND');
-        player.kicked = true;
+        game.kick(player);
         game.personal(player, 'kicked', { code: 'KICKED' });
         io.in(rooms.player(playerId)).disconnectSockets();
-        game.roster();
       },
       rename(game, { playerId, nickname }) {
         const player = game.players.get(playerId);
         requireCondition(player && !player.pending && !player.kicked, 404, 'PLAYER_NOT_FOUND');
-        player.nickname = game.checkName(nickname, playerId);
-        game.roster();
+        game.rename(player, nickname);
       },
-      'lock-lobby'(game, { locked = true }) {
-        requireCondition(game.phase === 'LOBBY', 409, 'INVALID_PHASE');
-        game.locked = locked;
-        game.setPhase(game.phase);
-      },
+      'lock-lobby': (game, { locked = true }) => game.lock(locked),
       pause(game) {
         requireCondition(game.phase === 'QUESTION' && !game.paused, 409, 'INVALID_PHASE');
-        game.pause();
+        game.pause('MANUAL');
       },
       resume: game => game.resume(),
       end: game => game.finish()
@@ -176,6 +154,7 @@ export function bindRealtime(io, games, auth) {
           return cached.outcome;
         }
         requireCondition(!game.finishing && game.phase !== 'ENDED', 409, 'INVALID_PHASE');
+        requireCondition(!game.paused || ['resume', 'end', 'kick', 'rename'].includes(name), 409, 'INVALID_PHASE');
         requireCondition(data.expectedStateVersion === undefined || data.expectedStateVersion === game.version, 409, 'STALE_STATE');
         const operation = command(game, data);
         const outcome = Promise.resolve(operation).then(() => ({ stateVersion: game.version }));
@@ -191,13 +170,17 @@ export function bindRealtime(io, games, auth) {
     socket.on('disconnect', () => {
       clearInterval(probe);
       const { game, player, jwt } = socket.data;
-      if (player) {
-        player.sockets.delete(socket.id);
-        if (game.phase !== 'ENDED') game.roster();
-      }
+      if (player) game.playerDisconnected(player, socket.id);
       if (jwt) {
         game.hostSockets.delete(socket.id);
-        if (!game.hostSockets.size) game.pause();
+        if (!game.hostSockets.size) {
+          if (game.paused) {
+            game.pauseReason = 'HOST_DISCONNECTED';
+            game.scheduleHostTimeout();
+          } else {
+            game.pause();
+          }
+        }
       }
     });
   });
