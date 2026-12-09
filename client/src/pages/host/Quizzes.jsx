@@ -212,6 +212,8 @@ export default function Quizzes() {
                     </p>
                     <p className="pt-1 text-xs font-semibold text-violet-300">
                       {quiz.questionCount ?? 0} question{quiz.questionCount === 1 ? '' : 's'}
+                      {' · '}{quiz.timesPlayed ?? 0} played
+                      {quiz.lastPlayedAt && ' · Last played ' + new Date(quiz.lastPlayedAt).toLocaleDateString()}
                     </p>
                   </div>
                 </div>

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { ApiError, id, nickname, pin, quiz, requireCondition } from './contracts.js';
 import { userView } from './auth.js';
 import { generateDrafts, regenerateDraft, uploadImage } from './integrations.js';
+import { mongoRateLimitStore } from './rate-limit.js';
 import { csv, report } from './reports.js';
 
 const pagination = z.object({
@@ -31,8 +32,8 @@ const summary = { questions: 0, passwordHash: 0 };
 const publicSummary = ({ _id, title, description, coverUrl, subject, questionCount }) =>
   ({ id: _id, title, description, coverUrl, subject, questionCount });
 const success = (res, data, status = 200) => res.status(status).json({ success: true, data });
-const limiter = (limit, windowMs) => rateLimit({
-  limit, windowMs, standardHeaders: 'draft-8', legacyHeaders: false,
+const limiter = (limit, windowMs, keyGenerator, store) => rateLimit({
+  limit, windowMs, ...(store && { store }), ...(keyGenerator && { keyGenerator }), standardHeaders: 'draft-8', legacyHeaders: false,
   handler: (_req, res) => res.status(429).json({ success: false, error: { code: 'RATE_LIMITED', message: 'Try again later' } })
 });
 const uploads = size => multer({ storage: multer.memoryStorage(), limits: {
@@ -71,11 +72,13 @@ export function createApi({ db, games, auth, io, config, ready }) {
   };
   const host = [authenticate, role('HOST')];
   const admin = [authenticate, role('ADMIN')];
-  const loginLimit = limiter(5, 15 * 60000);
-  const registerLimit = limiter(3, 60 * 60000);
-  const joinLimit = limiter(340, 60000);
-  const aiLimit = limiter(10, 60000);
-  const mediaLimit = limiter(30, 60000);
+  const store = scope => config.sharedRateLimits
+    ? mongoRateLimitStore(db.collection('rateLimits'), scope) : undefined;
+  const loginLimit = limiter(5, 15 * 60000, undefined, store('login'));
+  const registerLimit = limiter(3, 60 * 60000, undefined, store('register'));
+  const joinLimit = limiter(340, 60000, undefined, store('join'));
+  const aiLimit = limiter(10, 60000, req => req.user._id, store('ai'));
+  const mediaLimit = limiter(30, 60000, undefined, store('media'));
   const ownQuiz = async (req, value = req.params.id) => {
     const item = await quizzes.findOne({ _id: id.parse(value), ownerId: req.user._id });
     requireCondition(item, 404, 'QUIZ_NOT_FOUND');
@@ -109,6 +112,16 @@ export function createApi({ db, games, auth, io, config, ready }) {
   });
   api.get('/auth/me', authenticate, (req, res) => success(res, userView(req.user)));
 
+  async function includePlayStats(items, hostId) {
+    if (!items.length) return items;
+    const stats = await records.aggregate([
+      { $match: { hostId, quizId: { $in: items.map(item => item._id) }, startedAt: { $exists: true } } },
+      { $group: { _id: '$quizId', timesPlayed: { $sum: 1 }, lastPlayedAt: { $max: '$startedAt' } } }
+    ]).toArray();
+    const byQuiz = new Map(stats.map(({ _id, ...playStats }) => [_id, playStats]));
+    return items.map(item => ({ ...item, ...(byQuiz.get(item._id) ?? { timesPlayed: 0, lastPlayedAt: null }) }));
+  }
+
   api.get('/quizzes', host, async (req, res) => {
     const q = quizQuery.parse(req.query);
     const filter = {
@@ -117,7 +130,8 @@ export function createApi({ db, games, auth, io, config, ready }) {
       ...(q.subject && { subject: q.subject }),
       ...(q.search && { $or: [{ title: searchRegex(q.search) }, { subject: searchRegex(q.search) }] })
     };
-    success(res, await list(quizzes, q, filter, summary));
+    const data = await list(quizzes, q, filter, summary);
+    success(res, { ...data, items: await includePlayStats(data.items, req.user._id) });
   });
   api.post('/quizzes', host, async (req, res) => {
     const payload = quiz.parse(req.body);
@@ -132,7 +146,8 @@ export function createApi({ db, games, auth, io, config, ready }) {
   api.get('/quizzes/:id', host, async (req, res) => {
     const item = await ownQuiz(req);
     res.set('ETag', '"' + item.revision + '"');
-    success(res, item);
+    const [withPlayStats] = await includePlayStats([item], req.user._id);
+    success(res, withPlayStats);
   });
   api.patch('/quizzes/:id', host, async (req, res) => {
     const item = await ownQuiz(req);
@@ -184,8 +199,13 @@ export function createApi({ db, games, auth, io, config, ready }) {
     async (req, res) => success(res, await uploadImage(req.file, config.mediaConfigured), 201));
   api.post('/ai/generate', host, aiLimit, uploads(10 * 1024 * 1024).single('pdf'),
     async (req, res) => success(res, await generateDrafts(db, req.user._id, req.body ?? {}, req.file, config)));
+  api.get('/ai/jobs', host, async (req, res) => {
+    const query = pagination.pick({ page: true, limit: true, sort: true }).parse(req.query);
+    success(res, await list(db.collection('aijobs'), query, { hostId: req.user._id },
+      { sourceText: 0, draftQuestions: 0 }));
+  });
   api.get('/ai/jobs/:id', host, async (req, res) => {
-    const job = await db.collection('aijobs').findOne({ _id: id.parse(req.params.id), hostId: req.user._id });
+    const job = await db.collection('aijobs').findOne({ _id: id.parse(req.params.id), hostId: req.user._id }, { projection: { sourceText: 0 } });
     requireCondition(job, 404, 'AI_JOB_NOT_FOUND');
     success(res, job);
   });
