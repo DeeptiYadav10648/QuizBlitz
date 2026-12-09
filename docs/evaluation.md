@@ -12,12 +12,13 @@ npm test
 npm run demo
 ```
 
-The root build checks and packages server JavaScript into `server/dist`, then builds the client into `client/dist`. You can also build either package with `npm --prefix server run build` or `npm --prefix client run build`. The demo serves that production build and Socket.IO together at `http://127.0.0.1:5080`. Use `DEMO_PORT` to change the loopback port. It launches a real temporary MongoDB database and seeds the Space Dash quiz. The first demo run may download a MongoDB binary. Set `MONGOMS_SYSTEM_BINARY` to use a compatible installed binary. Demo data is temporary.
+The root build checks and packages server JavaScript into `server/dist`, then builds the client into `client/dist`. You can also build either package with `npm --prefix server run build` or `npm --prefix client run build`. The demo serves that production build and Socket.IO together at `http://127.0.0.1:5080`. Use `DEMO_PORT` to change the port. For a same-Wi-Fi demo on Windows, run `$env:DEMO_LAN_IP = "192.168.1.13"` with your laptop IPv4, then `npm run demo`. Open the printed LAN URL on the host laptop so the game QR code uses that address. Phones on the same network can open the same URL. If Windows Firewall blocks it, allow inbound TCP on the selected port for the Private profile. It launches a real temporary MongoDB database and seeds six quizzes across two hosts and three sample reports. The first demo run may download a MongoDB binary. Set `MONGOMS_SYSTEM_BINARY` to use a compatible installed binary. Demo data is temporary.
 
 | Demo login | Value |
 |---|---|
 | Email | `host@quizblitz.test` |
-| Password | Generated at startup and printed in the local demo terminal |
+| Second host | `host2@quizblitz.test` |
+| Passwords | Generated at startup and printed in the local demo terminal |
 
 For persistent local or hosted MongoDB, copy `server/.env.example` to `server/.env` and set `MONGO_URI`, `MONGO_DB`, and a random `JWT_SECRET`. Set `CLIENT_URL` to the exact public frontend origin. Use `npm start` after building. It serves both packages on the configured `HOST` and `PORT` when `client/dist` is present. A separate frontend deployment can set `VITE_API_URL` and `VITE_SOCKET_URL` before building; leave the client environment unset for single-origin hosting.
 
@@ -33,13 +34,13 @@ The dev command starts the source backend and Vite independently. For public tes
 | C | Host Space Dash, join by PIN in a separate browser tab, submit one answer, refresh the player mid-question, disconnect/reconnect the host, and check reveal, podium and finalization. |
 | D | Check scoring and latency compensation, then compare report totals and the complete CSV. Request `GET /api/v1/games/:id/report?page=1&limit=20&sort=-score` for page one; summary and question totals span the entire game. |
 | E integration | Verify the arena and report render at phone and projector sizes. Visual feature ownership stays with Team E. |
-| Scale | Run `server/scripts/load-game.js` with `LOAD_SERVER_URL`, `LOAD_HOST_TOKEN` and `LOAD_QUIZ_ID`. It reports join p95, acknowledgement p95 and dropped/rejected answers. |
+| Scale | Run `server/scripts/load-game.js` with `LOAD_SERVER_URL`, `LOAD_HOST_TOKEN` and `LOAD_QUIZ_ID`. It reports join p95, acknowledgement p95 and dropped/rejected answers. For a disposable smoke run, set `DEMO_LOAD=1` and run `npm run demo` after building. The demo supplies its short-lived host token and seeded quiz ID and exits with the load test result. |
 
 The server remains a single active game owner. Multiple instance failover and recovery after a process restart remain design items. See [system design](system-design.md) for the persistence and scaling boundaries.
 
 ## Verified locally
 
-Both builds and 32 automated tests passed. The production demo served the compiled UI, client deep links, and the JSON API. A 300-player test against temporary MongoDB acknowledged all 300 last-second answers. Individual join latency was 829 ms p95, the full join batch took 5.225 s, and acknowledgement latency was 173 ms p95. Report pagination retained the game totals and CSV included all 300 players. These timings measure the single-machine demo.
+Run `npm test` for the current automated test totals. The production demo served the compiled UI, client deep links, and the JSON API. A 300-player test against temporary MongoDB acknowledged all 300 last-second answers. Individual join latency was 829 ms p95, the full join batch took 5.225 s, and acknowledgement latency was 173 ms p95. Report pagination retained the game totals and CSV included all 300 players. These timings measure the single-machine demo.
 
 The PS04 PDF passed real text extraction and draft validation with a test provider response. Live outbound AI, Cloudinary, Atlas, and public deployment remain environment-dependent checks.
 
@@ -50,3 +51,13 @@ Projector-only mode is enabled by default. During a question, the authenticated 
 Web apps cannot prevent operating-system screenshots, camera photos or Lens on another device. Projector-only mode limits what a screenshot of the player controller contains during the question.
 
 GitHub Actions installs from locked dependencies and runs the server and client tests and production builds independently. The default CI pipeline uses test doubles and needs no API or database credentials. Run the documented MongoDB and load checks separately for deployment verification.
+
+AI jobs, including extracted source text and generated drafts, expire seven days after creation via MongoDB TTL. Previously generated jobs follow the same retention period.
+
+## Container demo
+
+Set a unique `JWT_SECRET` of at least 32 characters, then run `docker compose up --build`. The app listens on port 5080 and MongoDB uses a named volume. Set `CLIENT_URL` to the LAN origin before starting the stack when testing from phones.
+
+The AI provider retries bounded transient failures. `AI_FALLBACK_MODEL` optionally selects an alternate model at the same provider within the shared generation deadline. The builder's Recent AI jobs list can reopen completed jobs during their retention window.
+
+HTTP rate-limit counters are stored in MongoDB and shared by application processes connected to the same database. The AI limit is scoped to the signed-in host. Live rooms still run with a single game-engine process.

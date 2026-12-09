@@ -3,6 +3,7 @@ const clone = value => structuredClone(value);
 function matchesValue(actual, expected) {
   if (expected instanceof RegExp) return expected.test(actual);
   if (expected && typeof expected === 'object' && !Array.isArray(expected)) {
+    if ('$exists' in expected) return (actual !== undefined) === expected.$exists;
     if ('$in' in expected) return expected.$in.some(value => matchesValue(actual, value));
     if ('$nin' in expected) return !expected.$nin.some(value => matchesValue(actual, value));
     if ('$gt' in expected) return actual > expected.$gt;
@@ -95,6 +96,24 @@ function createCollection() {
             .map(document => project(document, options.projection));
         }
       };
+    },
+    aggregate([{ $match }, { $group }]) {
+      const grouped = new Map();
+      for (const document of documents.values()) {
+        if (!matches(document, $match)) continue;
+        const key = document[$group._id.slice(1)];
+        const group = grouped.get(key) ?? { _id: key };
+        for (const [field, accumulator] of Object.entries($group)) {
+          if (field === '_id') continue;
+          if ('$sum' in accumulator) group[field] = (group[field] ?? 0) + accumulator.$sum;
+          if ('$max' in accumulator) {
+            const value = document[accumulator.$max.slice(1)];
+            if (group[field] === undefined || value > group[field]) group[field] = value;
+          }
+        }
+        grouped.set(key, group);
+      }
+      return { async toArray() { return clone([...grouped.values()]); } };
     },
     async countDocuments(filter = {}) {
       return [...documents.values()].filter(document => matches(document, filter)).length;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ImagePlus, Play, Save, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../../hooks/useAuth.js';
 import { quizService } from '../../services/quizService.js';
 import { gameService } from '../../services/gameService.js';
 import Navbar from '../../components/common/Navbar.jsx';
@@ -122,6 +123,8 @@ function serializeQuizPayload(state) {
 
 export default function QuizBuilder() {
   const { id } = useParams();
+  const { user } = useAuth();
+  const recoveryKey = 'quizblitz:builder:' + (user?._id ?? user?.email) + ':' + (id ?? 'new');
   const isNew = !id;
   const navigate = useNavigate();
 
@@ -140,6 +143,53 @@ export default function QuizBuilder() {
   const [aiOpen, setAiOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const dirtyRef = useRef(false);
+  const changeVersion = useRef(0);
+  const [recovery, setRecovery] = useState(null);
+  const staleRevision = useRef(false);
+
+  useEffect(() => {
+    dirtyRef.current = false;
+    staleRevision.current = false;
+    try {
+      setRecovery(JSON.parse(sessionStorage.getItem(recoveryKey) || 'null'));
+    } catch {
+      setRecovery(null);
+    }
+  }, [recoveryKey]);
+
+  useEffect(() => {
+    function warn(event) {
+      if (!dirtyRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    }
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+
+  useEffect(() => {
+    if (!dirtyRef.current) return;
+    try {
+      sessionStorage.setItem(recoveryKey, JSON.stringify({ quiz }));
+    } catch {
+      // Browser storage can be unavailable. The unload warning still applies.
+    }
+  }, [quiz, recoveryKey]);
+
+  function saveRecovery() {
+    if (!dirtyRef.current) return;
+    try {
+      sessionStorage.setItem(recoveryKey, JSON.stringify({ quiz }));
+      toast.success('Draft saved in this browser tab.');
+    } catch {
+      toast.error('Browser storage is unavailable.');
+    }
+  }
+
+  function clearRecovery() {
+    try { sessionStorage.removeItem(recoveryKey); } catch { /* storage unavailable */ }
+    setRecovery(null);
+  }
 
   useEffect(() => {
     if (isNew) return undefined;
@@ -175,6 +225,7 @@ export default function QuizBuilder() {
 
   const updateQuiz = updater => {
     dirtyRef.current = true;
+    changeVersion.current += 1;
     setQuiz(prev => (typeof updater === 'function' ? updater(prev) : { ...prev, ...updater }));
   };
 
@@ -198,25 +249,38 @@ export default function QuizBuilder() {
         }
         return null;
       }
+      const savedVersion = changeVersion.current;
       setSaving(true);
       try {
         const payload = serializeQuizPayload(quiz);
         if (isNew) {
           const created = await quizService.create(payload);
-          dirtyRef.current = false;
+          if (savedVersion === changeVersion.current) {
+            dirtyRef.current = false;
+            clearRecovery();
+          } else {
+            try {
+              const draft = sessionStorage.getItem(recoveryKey);
+              if (draft) sessionStorage.setItem(recoveryKey.replace(/[^:]+$/, created.quiz._id), draft);
+            } catch { /* storage unavailable */ }
+          }
           setEtag(created.etag);
           toast.success('Quiz created!');
           navigate(`/host/quizzes/${created.quiz._id}/edit`, { replace: true });
           return created.quiz._id;
         }
         const updated = await quizService.update(id, payload, etag);
-        dirtyRef.current = false;
+        if (savedVersion === changeVersion.current) {
+          dirtyRef.current = false;
+          clearRecovery();
+        }
         setEtag(updated.etag);
         if (!silent) toast.success('Quiz saved!');
         return updated.quiz._id;
       } catch (err) {
         if (err.code === 'STALE_REVISION') {
-          toast.error('This quiz was updated elsewhere. Please reload before saving.');
+          staleRevision.current = true;
+          toast.error('This quiz changed in another tab. Your edits are available in this tab after reload.');
         } else if (!silent) {
           toast.error(err.message || 'Save failed');
         }
@@ -225,12 +289,12 @@ export default function QuizBuilder() {
         setSaving(false);
       }
     },
-    [quiz, validationErrors, isNew, id, etag, navigate]
+    [quiz, validationErrors, isNew, id, etag, navigate, recoveryKey]
   );
 
   // Debounced autosave for existing quizzes when valid
   useEffect(() => {
-    if (isNew || loading || !dirtyRef.current) return undefined;
+    if (isNew || loading || !dirtyRef.current || staleRevision.current) return undefined;
     if (!quiz.title.trim() || validationErrors.some(Boolean)) return undefined;
     const timer = setTimeout(() => {
       handleSave({ silent: true });
@@ -303,6 +367,11 @@ export default function QuizBuilder() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Link
               to="/host/quizzes"
+              onClick={event => {
+                if (dirtyRef.current && !window.confirm('Leave the editor? Your local draft can be restored in this tab.')) {
+                  event.preventDefault();
+                }
+              }}
               className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-white"
             >
               <ArrowLeft className="h-4 w-4" /> My Quizzes
@@ -310,6 +379,18 @@ export default function QuizBuilder() {
             <div className="flex flex-wrap items-center gap-2.5">
               <Button variant="secondary" size="sm" onClick={() => setAiOpen(true)}>
                 <Sparkles className="h-4 w-4 text-violet-300" /> Generate with AI
+              </Button>
+              {recovery && (
+                <Button variant="secondary" size="sm" onClick={() => {
+                  if (!window.confirm('Restore the local draft into the editor?')) return;
+                  updateQuiz(recovery.quiz);
+                  setRecovery(null);
+                }}>
+                  Restore local draft
+                </Button>
+              )}
+              <Button variant="secondary" size="sm" onClick={saveRecovery}>
+                Save local draft
               </Button>
               <Button variant="secondary" size="sm" loading={saving} onClick={() => handleSave()}>
                 <Save className="h-4 w-4" /> Save

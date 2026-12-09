@@ -58,12 +58,26 @@ function usableDrafts(raw, input) {
 
 async function requestDrafts(config, input) {
   const signal = AbortSignal.timeout(45000);
+  if (!config.aiFallbackModel || config.aiFallbackModel === config.aiModel) {
+    return requestWithModel(config, input, config.aiModel, signal);
+  }
+  try {
+    return await requestWithModel(config, input, config.aiModel,
+      AbortSignal.any([signal, AbortSignal.timeout(24000)]));
+  } catch (error) {
+    if (signal.aborted || !['AI_TIMEOUT', 'AI_CONNECTION_FAILED', 'AI_MODEL_UNAVAILABLE',
+      'AI_GENERATION_FAILED', 'AI_RATE_LIMITED'].includes(error.code)) throw error;
+    return requestWithModel(config, input, config.aiFallbackModel, signal);
+  }
+}
+
+async function requestWithModel(config, input, model, signal) {
   const endpoint = config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions';
   const options = {
     method: 'POST', signal,
     headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: config.aiModel, response_format: { type: 'json_object' },
+      model, response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify({
@@ -75,11 +89,24 @@ async function requestDrafts(config, input) {
   };
   let response;
   try {
-    response = await fetch(endpoint, options);
-    if ([502, 503, 504].includes(response.status)) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await fetch(endpoint, options);
+      } catch (error) {
+        if (signal.aborted || attempt === 2) throw error;
+        await delay(250 * 2 ** attempt, undefined, { signal });
+        continue;
+      }
+      if (attempt === 2 || ![429, 500, 502, 503, 504].includes(response.status)) break;
+      const retryAfter = response.headers?.get('retry-after');
+      // Leave rate-limit responses without a retry hint for quota classification.
+      if (response.status === 429 && !retryAfter) break;
+      const seconds = Number(retryAfter);
+      const wait = !retryAfter ? 250 * 2 ** attempt
+        : Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
+      if (!Number.isFinite(wait) || wait > 5000) break;
       await response.body?.cancel();
-      await delay(300, undefined, { signal });
-      response = await fetch(endpoint, options);
+      await delay(Math.max(wait, 250 * 2 ** attempt), undefined, { signal });
     }
   } catch (error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
@@ -168,7 +195,7 @@ export async function regenerateDraft(db, hostId, jobId, body, config) {
   requireCondition(job, 404, 'AI_JOB_NOT_FOUND');
   const existing = job.draftQuestions?.[input.questionIndex];
   requireCondition(job.status === 'COMPLETED' && existing, 409, 'AI_JOB_NOT_READY');
-  requireCondition(typeof job.sourceText === 'string' && job.sourceText.length >= 20,
+  requireCondition(typeof job.sourceText === 'string' && job.sourceText.trim().length > 0,
     409, 'AI_JOB_NOT_READY', 'This AI job does not retain its source text');
   const type = input.type ?? existing.type;
   try {

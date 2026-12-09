@@ -5,7 +5,7 @@
 > **A real-time multiplayer quiz platform supporting 300+ concurrent players with AI-powered question generation, server-authoritative scoring, and live leaderboards.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Node.js Version](https://img.shields.io/badge/node-%3E%3D18.0.0-brightgreen)](https://nodejs.org/)
+[![Node.js Version](https://img.shields.io/badge/node-%3E%3D22.12.0-brightgreen)](https://nodejs.org/)
 [![MongoDB](https://img.shields.io/badge/MongoDB-4EA94B?logo=mongodb&logoColor=white)](https://www.mongodb.com/)
 [![React](https://img.shields.io/badge/React-18+-61DAFB?logo=react&logoColor=white)](https://reactjs.org/)
 [![Socket.io](https://img.shields.io/badge/Socket.io-black?logo=socket.io)](https://socket.io/)
@@ -186,7 +186,7 @@ This project tackles hard real-time problems:
 - **canvas-confetti** for podium effects
 
 ### Backend
-- **Node.js 18+** with **Express.js**
+- **Node.js 22.12+** with **Express.js**
 - **Socket.io** for WebSocket management
 - **MongoDB** with **Mongoose** ODM
 - **Redis** (optional for P1, recommended for scaling)
@@ -213,7 +213,7 @@ This project tackles hard real-time problems:
 
 ### Prerequisites
 
-- **Node.js** ≥ 18.0.0
+- **Node.js** ≥ 22.12.0
 - **npm** or **yarn**
 - **MongoDB** (local or Atlas account)
 - **Redis** (optional for P1; can use in-memory for development)

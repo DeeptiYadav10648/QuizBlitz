@@ -22,7 +22,7 @@ export function createApplication(db, config) {
       const origin = req.headers.origin;
       callback(null, !origin || origin === config.clientOrigin);
     },
-    maxHttpBufferSize: 16 * 1024
+    maxHttpBufferSize: config.socketMaxPayload ?? 16 * 1024
   });
   const auth = createAuth(db, config.jwtSecret);
   const games = new GameService(gameRepository(db), (room, event, payload) => io.to(room).emit(event, payload), config);
@@ -49,7 +49,7 @@ export function createApplication(db, config) {
     app.use(express.static(config.staticDir, { index: false }));
     app.get('/{*path}', (req, res, next) => {
       if (req.path.startsWith('/socket.io') || !req.accepts('html') || /\.[^/]+$/.test(req.path)) return next();
-      res.set('Cache-Control', 'no-cache').sendFile(index);
+      res.set('Cache-Control', 'no-cache').sendFile('index.html', { root: config.staticDir });
     });
   }
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND')));

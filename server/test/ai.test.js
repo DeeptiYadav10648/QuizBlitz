@@ -234,3 +234,28 @@ test('regeneration rejects an invalid replacement type', async t => {
     error => error.code === 'AI_INVALID_OUTPUT' && error.status === 422
   );
 });
+
+test('recovers from a provider rate limit with a short Retry-After', async t => {
+  const provider = t.mock.method(globalThis, 'fetch', async () => response([draft]));
+  provider.mock.mockImplementationOnce(async () => new Response(null, {
+    status: 429, headers: { 'Retry-After': '0' }
+  }));
+  const result = await generateDrafts(createFakeDb(), 'host-1',
+    { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(result.returnedCount, 1);
+  assert.equal(provider.mock.callCount(), 2);
+});
+
+test('uses the configured alternate model when the primary model is unavailable', async t => {
+  const models = [];
+  t.mock.method(globalThis, 'fetch', async (_endpoint, options) => {
+    const { model } = JSON.parse(options.body);
+    models.push(model);
+    return model === 'alternate' ? response([draft]) : new Response(null, { status: 404 });
+  });
+  const result = await generateDrafts(createFakeDb(), 'host-1',
+    { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined,
+    { ...config, aiFallbackModel: 'alternate' });
+  assert.equal(result.returnedCount, 1);
+  assert.deepEqual(models, [config.aiModel, 'alternate']);
+});

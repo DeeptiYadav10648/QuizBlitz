@@ -1,0 +1,27 @@
+services:
+  quizblitz:
+    build: .
+    ports:
+      - "5080:5080"
+    environment:
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:5080}
+      MONGO_URI: mongodb://mongo:27017
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET to a value of at least 32 characters}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
+      AI_MODEL: ${AI_MODEL:-}
+      AI_FALLBACK_MODEL: ${AI_FALLBACK_MODEL:-}
+    depends_on:
+      mongo:
+        condition: service_healthy
+  mongo:
+    image: mongo:8.0
+    volumes:
+      - quizblitz-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand({ping:1}).ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  quizblitz-data:

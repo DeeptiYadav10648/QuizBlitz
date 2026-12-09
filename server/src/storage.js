@@ -6,14 +6,17 @@ export async function initializeStorage(db) {
   });
   await Promise.all([
     db.collection('users').createIndex({ email: 1 }, { unique: true }),
+    db.collection('rateLimits').createIndex({ resetTime: 1 }, { expireAfterSeconds: 0 }),
     db.collection('sessions').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     db.collection('games').createIndex({ pin: 1 }, { unique: true, partialFilterExpression: { active: true } }),
     db.collection('games').createIndex({ hostId: 1, createdAt: -1 }),
+    db.collection('games').createIndex({ hostId: 1, quizId: 1, startedAt: 1 }),
     db.collection('games').createIndex({ status: 1, createdAt: -1 }),
     db.collection('quizzes').createIndex({ ownerId: 1, createdAt: -1 }),
     db.collection('quizzes').createIndex({ ownerId: 1, updatedAt: -1 }),
     db.collection('quizzes').createIndex({ visibility: 1, subject: 1, createdAt: -1 }),
     db.collection('aijobs').createIndex({ hostId: 1, createdAt: -1 }),
+    db.collection('aijobs').createIndex({ createdAt: 1 }, { expireAfterSeconds: 7 * 24 * 60 * 60 }),
     db.collection('players').createIndex({ gameId: 1, score: -1 }),
     db.collection('players').createIndex({ gameId: 1, nicknameKey: 1 }),
     db.collection('players').createIndex({ tokenHash: 1 }, { unique: true }),

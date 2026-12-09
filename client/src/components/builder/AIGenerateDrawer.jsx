@@ -20,6 +20,38 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
   const [regeneratingId, setRegeneratingId] = useState(null);
   const [error, setError] = useState('');
 
+  const [history, setHistory] = useState(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+
+  async function showHistory() {
+    setHistoryBusy(true);
+    try {
+      const data = await quizService.listAIJobs({ limit: 20 });
+      setHistory(data.items);
+    } catch (err) {
+      toast.error(err.message || 'Could not load AI history');
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function openJob(id) {
+    setHistoryBusy(true);
+    try {
+      const job = await quizService.getAIJob(id);
+      setDrafts(job.draftQuestions.map((question, index) => ({
+        ...question, _jobIndex: index, _draftId: id + '_' + index
+      })));
+      setJobId(id);
+      setHistory(null);
+      setError('');
+    } catch (err) {
+      toast.error(err.message || 'Could not reopen AI draft');
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
   if (!open) return null;
 
   const toggleType = type => {
@@ -150,6 +182,28 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
         </div>
 
         <div className="flex-1 overflow-y-auto py-5 space-y-5 pr-1">
+          <Button size="sm" variant="secondary" loading={historyBusy} onClick={showHistory}>
+            Recent AI jobs
+          </Button>
+          {history && (
+            <ul className="space-y-2 text-sm text-slate-200">
+              {!history.length && <li>No recent jobs.</li>}
+              {history.map(job => (
+                <li key={job._id} className="flex items-center justify-between gap-2">
+                  <span>{job.source} · {new Date(job.createdAt).toLocaleString()} · {job.status}</span>
+                  {job.status === 'COMPLETED' && (
+                    <Button size="sm" variant="secondary" disabled={historyBusy} onClick={() => {
+                      if (!drafts.length || window.confirm('Replace the current review with drafts from this job?')) {
+                        openJob(job._id);
+                      }
+                    }}>
+                      Reopen
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
           <form onSubmit={handleGenerate} className="space-y-4">
             {/* Source tabs */}
             <div className="grid grid-cols-2 gap-2 rounded-xl bg-black/30 p-1">
