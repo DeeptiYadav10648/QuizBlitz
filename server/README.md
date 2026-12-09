@@ -15,7 +15,7 @@ Run with Node.js 22 or later and a MongoDB instance. From this directory, run `n
 
 A host creates a quiz and starts a game using REST. Players join by PIN through REST and use the returned token to bind a Socket.IO session. The host binds via `host:authenticate`. The engine emits sanitized round questions and accepts one answer per player and round. Reveal writes the round to MongoDB. The final transition publishes the podium and exposes the report after all round and ranking writes finish.
 
-Quiz lists support `search` across title and subject, exact `subject`, `visibility`, and `sort` (`createdAt`, `updatedAt`, `title`, optionally prefixed with `-`). Every quiz response carries a revision `ETag`; send it as `If-Match` on `PATCH` to protect builder autosave. AI generation validates each provider question, returns `{requestedCount, returnedCount, partial}`, and reports unusable provider output as `AI_INVALID_OUTPUT` instead of failing silently.
+Quiz lists support `search` across title and subject, exact `subject`, `visibility`, and `sort` (`createdAt`, `updatedAt`, `title`, optionally prefixed with `-`). Every quiz response carries a revision `ETag`; send it as `If-Match` on `PATCH` to protect builder autosave. AI generation validates each provider question, returns `{requestedCount, returnedCount, partial}`, and reports unusable provider output as `AI_INVALID_OUTPUT` instead of failing silently. A generated draft can be replaced in place with `POST /ai/jobs/:id/regenerate`.
 
 ## Implemented scope
 

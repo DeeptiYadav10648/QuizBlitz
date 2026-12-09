@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import QuestionEditor from '../components/builder/QuestionEditor.jsx';
 import AIGenerateDrawer from '../components/builder/AIGenerateDrawer.jsx';
 
 const quizService = vi.hoisted(() => ({
   generateAI: vi.fn(),
+  regenerateAI: vi.fn(),
   uploadImage: vi.fn()
 }));
 
@@ -31,6 +32,10 @@ const mcq = {
 };
 
 describe('Team B builder components', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('edits option text and marks a single correct MCQ answer', () => {
     const onChange = vi.fn();
     render(<QuestionEditor question={mcq} onChange={onChange} validationError={null} />);
@@ -105,6 +110,67 @@ describe('Team B builder components', () => {
     fireEvent.click(screen.getByRole('button', { name: /approve all/i }));
     expect(onApprove).toHaveBeenCalledWith([draft]);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('regenerates a single AI draft in place', async () => {
+    const original = { ...mcq, text: 'Original generated question?' };
+    const replacement = { ...mcq, text: 'Fresh replacement question?' };
+    quizService.generateAI.mockResolvedValueOnce({
+      jobId: 'job-3',
+      draftQuestions: [original],
+      requestedCount: 1,
+      returnedCount: 1,
+      partial: false
+    });
+    quizService.regenerateAI.mockResolvedValueOnce({
+      jobId: 'job-3',
+      questionIndex: 0,
+      draftQuestion: replacement
+    });
+
+    render(<AIGenerateDrawer open onClose={vi.fn()} onApproveQuestions={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText(/operating systems/i), {
+      target: { value: 'Solar system' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }));
+
+    expect(await screen.findByText('Original generated question?')).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle('Regenerate question'));
+
+    expect(await screen.findByText('Fresh replacement question?')).toBeInTheDocument();
+    expect(screen.queryByText('Original generated question?')).not.toBeInTheDocument();
+    expect(quizService.regenerateAI).toHaveBeenCalledWith('job-3', 0, 'MCQ');
+  });
+
+  it('keeps the server draft index after approving an earlier draft', async () => {
+    const first = { ...mcq, text: 'First draft' };
+    const second = { ...mcq, text: 'Second draft' };
+    quizService.generateAI.mockResolvedValueOnce({
+      jobId: 'job-4',
+      draftQuestions: [first, second],
+      requestedCount: 2,
+      returnedCount: 2,
+      partial: false
+    });
+    quizService.regenerateAI.mockResolvedValueOnce({
+      jobId: 'job-4',
+      questionIndex: 1,
+      draftQuestion: { ...second, text: 'Second replaced' }
+    });
+
+    render(<AIGenerateDrawer open onClose={vi.fn()} onApproveQuestions={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText(/operating systems/i), {
+      target: { value: 'Solar system' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }));
+
+    expect(await screen.findByText('First draft')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByTitle('Approve and add')[0]);
+    expect(screen.queryByText('First draft')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTitle('Regenerate question'));
+    expect(await screen.findByText('Second replaced')).toBeInTheDocument();
+    expect(quizService.regenerateAI).toHaveBeenCalledWith('job-4', 1, 'MCQ');
   });
 
   it('shows a warning when the AI returns fewer drafts than requested', async () => {

@@ -5,7 +5,7 @@ import multer from 'multer';
 import { z } from 'zod';
 import { ApiError, id, nickname, pin, quiz, requireCondition } from './contracts.js';
 import { userView } from './auth.js';
-import { generateDrafts, uploadImage } from './integrations.js';
+import { generateDrafts, regenerateDraft, uploadImage } from './integrations.js';
 import { csv, report } from './reports.js';
 
 const pagination = z.object({
@@ -185,6 +185,8 @@ export function createApi({ db, games, auth, io, config, ready }) {
     requireCondition(job, 404, 'AI_JOB_NOT_FOUND');
     success(res, job);
   });
+  api.post('/ai/jobs/:id/regenerate', host, aiLimit, async (req, res) =>
+    success(res, await regenerateDraft(db, req.user._id, req.params.id, req.body ?? {}, config)));
 
   api.post('/games', host, async (req, res) => {
     const item = await ownQuiz(req, id.parse(req.body?.quizId));

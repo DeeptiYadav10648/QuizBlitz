@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { generateDrafts } from '../src/integrations.js';
+import { generateDrafts, regenerateDraft } from '../src/integrations.js';
 import { createFakeDb } from '../test-support/fake-db.js';
 
 const config = { aiKey: 'test-key', aiModel: 'test-model', aiBaseUrl: 'https://ai.test/v1/' };
@@ -130,4 +130,81 @@ test('rejects non-PDF uploads before calling the provider', async t => {
     error => error.code === 'UNSUPPORTED_MEDIA' && error.status === 415
   );
   assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+const JOB_ID = '00000000-0000-4000-8000-000000000001';
+
+async function completedJob(db, overrides = {}) {
+  const job = {
+    _id: JOB_ID,
+    hostId: 'host-1',
+    status: 'COMPLETED',
+    source: 'TOPIC',
+    sourceText: 'Arithmetic source text for regenerating a question.',
+    difficulty: 'easy',
+    draftQuestions: [draft],
+    requestedCount: 1,
+    returnedCount: 1,
+    partial: false,
+    ...overrides
+  };
+  await db.collection('aijobs').insertOne(job);
+  return job;
+}
+
+test('regenerates one draft and persists the replacement', async t => {
+  const db = createFakeDb();
+  await completedJob(db);
+  const replacement = { ...draft, text: 'What is 3 + 3?' };
+  t.mock.method(globalThis, 'fetch', async () => response([replacement]));
+
+  const result = await regenerateDraft(db, 'host-1', JOB_ID, { questionIndex: 0 }, config);
+
+  assert.equal(result.questionIndex, 0);
+  assert.equal(result.draftQuestion.text, replacement.text);
+  const job = await db.collection('aijobs').findOne({ _id: JOB_ID });
+  assert.equal(job.draftQuestions[0].text, replacement.text);
+  assert.equal(job.regenerations, 1);
+});
+
+test('regeneration enforces ownership, indexes and retained source text', async t => {
+  const db = createFakeDb();
+  await completedJob(db);
+  t.mock.method(globalThis, 'fetch', async () => response([draft]));
+
+  await assert.rejects(
+    () => regenerateDraft(db, 'host-2', JOB_ID, { questionIndex: 0 }, config),
+    error => error.code === 'AI_JOB_NOT_FOUND' && error.status === 404
+  );
+  await assert.rejects(
+    () => regenerateDraft(db, 'host-1', JOB_ID, { questionIndex: 4 }, config),
+    error => error.code === 'AI_JOB_NOT_READY' && error.status === 409
+  );
+
+  const other = createFakeDb();
+  await completedJob(other, { sourceText: '' });
+  await assert.rejects(
+    () => regenerateDraft(other, 'host-1', JOB_ID, { questionIndex: 0 }, config),
+    error => error.code === 'AI_JOB_NOT_READY'
+  );
+});
+
+test('regeneration rejects an invalid replacement type', async t => {
+  const db = createFakeDb();
+  await completedJob(db);
+  const poll = {
+    ...draft,
+    type: 'POLL',
+    pointsMultiplier: 0,
+    options: [
+      { id: 'a', text: 'A', isCorrect: false },
+      { id: 'b', text: 'B', isCorrect: false }
+    ]
+  };
+  t.mock.method(globalThis, 'fetch', async () => response([poll]));
+
+  await assert.rejects(
+    () => regenerateDraft(db, 'host-1', JOB_ID, { questionIndex: 0 }, config),
+    error => error.code === 'AI_INVALID_OUTPUT' && error.status === 422
+  );
 });
