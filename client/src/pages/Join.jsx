@@ -128,7 +128,7 @@ export default function Join() {
                 />
 
                 <Button type="submit" size="lg" loading={joining} className="w-full">
-                  Enter Arena
+                  {joining ? 'Looking for game…' : 'Enter Arena'}
                 </Button>
               </form>
             )}

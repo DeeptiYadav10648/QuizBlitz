@@ -177,6 +177,8 @@ export default function Quizzes() {
                     {quiz.coverUrl ? (
                       <img
                         src={quiz.coverUrl}
+                        loading="lazy"
+                        decoding="async"
                         alt={quiz.title}
                         className="h-full w-full object-cover"
                       />

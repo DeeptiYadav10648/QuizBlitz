@@ -44,6 +44,13 @@ Run `npm test` for the current automated test totals. The production demo served
 
 The PS04 PDF passed real text extraction and draft validation with a test provider response. Live outbound AI, Cloudinary, Atlas, and public deployment remain environment-dependent checks.
 
+## Demo recording sequence
+
+1. Create a quiz from a topic in the AI drawer, review the drafts, and save. See [sample inputs](../PROMPTS.md).
+2. Host the quiz and show three players joining from phones using the PIN or QR code. Use a deployment URL reachable from those phones.
+3. Play a round, refresh a player's browser mid-game, and show that the player rejoins with their nickname and score.
+4. Show results, the leaderboard and the podium. Open the completed report, sort the player table, and download the CSV.
+
 ## Player phones and quiz integrity
 
 Projector-only mode is enabled by default. During a question, the authenticated host receives the prompt, media and choice text. Player devices receive the timer, question type and numbered choice identifiers. Those identifiers map to shapes on the phone and contain no answer text. The same rule applies on reconnect. Use `PROJECTOR_ONLY_QUESTIONS=false` for remote games where everyone needs to read the question on their own device.

@@ -259,3 +259,14 @@ test('uses the configured alternate model when the primary model is unavailable'
   assert.equal(result.returnedCount, 1);
   assert.deepEqual(models, [config.aiModel, 'alternate']);
 });
+
+test('retries twice on repeated transient upstream failures', async t => {
+  const db = createFakeDb();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => ++calls < 3
+    ? new Response(null, { status: 503 }) : response([draft]));
+  const result = await generateDrafts(db, 'host-1',
+    { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(calls, 3);
+  assert.equal(result.returnedCount, 1);
+});

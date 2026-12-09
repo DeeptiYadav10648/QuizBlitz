@@ -121,6 +121,8 @@ export default function Library() {
                     {item.coverUrl ? (
                       <img
                         src={item.coverUrl}
+                        loading="lazy"
+                        decoding="async"
                         alt={item.title}
                         className="h-full w-full object-cover"
                       />

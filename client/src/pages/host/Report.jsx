@@ -141,7 +141,11 @@ export default function Report() {
             <div>
               <h1 className="font-display text-3xl font-bold text-white">{report.title}</h1>
               <p className="text-sm text-slate-300">
-                Completed {report.endedAt ? new Date(report.endedAt).toLocaleString() : ''}
+                {[
+                  report.hostName && `Hosted by ${report.hostName}`,
+                  report.endedAt && `Completed ${new Date(report.endedAt).toLocaleString()}`,
+                  report.durationSec != null && `${Math.floor(report.durationSec / 60)}m ${Math.floor(report.durationSec % 60)}s`
+                ].filter(Boolean).join(' · ')}
               </p>
             </div>
 

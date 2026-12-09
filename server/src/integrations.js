@@ -93,7 +93,7 @@ async function requestWithModel(config, input, model, signal) {
       try {
         response = await fetch(endpoint, options);
       } catch (error) {
-        if (signal.aborted || attempt === 2) throw error;
+        if (signal.aborted || ['TimeoutError', 'AbortError'].includes(error.name) || attempt === 2) throw error;
         await delay(250 * 2 ** attempt, undefined, { signal });
         continue;
       }
