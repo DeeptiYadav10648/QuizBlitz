@@ -7,11 +7,16 @@
     "client": "npm --prefix client run dev",
     "build": "npm --prefix server run build && npm --prefix client run build",
     "test": "npm --prefix server test && npm --prefix client test",
+    "lint": "eslint server client",
+    "format:check": "prettier --check eslint.config.mjs .prettierrc.json .github/workflows/ci.yml package.json server/package.json client/package.json",
     "start": "npm --prefix server start",
     "demo": "npm --prefix server run demo",
     "setup": "npm ci --prefix server && npm ci --prefix client"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "eslint": "^9.39.5",
+    "globals": "^16.5.0",
+    "prettier": "^3.10.2"
   }
 }

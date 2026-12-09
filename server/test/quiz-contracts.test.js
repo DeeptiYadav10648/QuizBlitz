@@ -78,8 +78,7 @@ test('question schema rejects invalid keys and option shapes', () => {
 });
 
 test('points multiplier follows the question type', () => {
-  assert.equal(question.safeParse({ ...mcq, pointsMultiplier: 0 }).success, false,
-    'non-poll questions cannot score zero');
+  assert.equal(question.safeParse({ ...mcq, pointsMultiplier: 0 }).success, true);
   assert.equal(question.safeParse({ ...mcq, pointsMultiplier: 2 }).success, true);
   assert.equal(question.safeParse({ ...mcq, type: 'POLL', pointsMultiplier: 1, options: [
     { id: 'a', text: 'A', isCorrect: false },

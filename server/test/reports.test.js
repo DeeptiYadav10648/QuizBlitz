@@ -10,6 +10,8 @@ test('speed, streak and server RTT compensation match PS04 examples', () => {
   assert.equal(elapsed, 4200);
   assert.deepEqual(grade(q, { optionIds: ['a'] }, elapsed, 0), { correct: true, points: 895, streak: 1 });
   assert.equal(grade(q, { optionIds: ['a'] }, elapsed, 1).points, 995);
+  assert.deepEqual(grade({ ...q, pointsMultiplier: 0 }, { optionIds: ['a'] }, elapsed, 2),
+    { correct: true, points: 0, streak: 3 });
   assert.equal(compensatedResponseMs({
     receivedAt: 1400, releasedAt: 1000, pausedMs: 0, rttMs: 1000, limitMs: 20000
   }), 0);

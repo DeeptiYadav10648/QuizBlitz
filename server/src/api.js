@@ -300,5 +300,8 @@ export function errorHandler(error, _req, res, next) {
   const status = error instanceof ApiError ? error.status : [400, 413, 415].includes(error.status) ? error.status : 500;
   if (status === 500) console.error(error);
   const code = error instanceof ApiError ? error.code : status === 500 ? 'SERVER_ERROR' : 'INVALID_REQUEST';
-  res.status(status).json({ success: false, error: { code, message: error instanceof ApiError ? error.message : code } });
+  res.status(status).json({ success: false, error: {
+    code, message: error instanceof ApiError ? error.message : code,
+    ...(error instanceof ApiError && error.details !== undefined && { details: error.details })
+  } });
 }
