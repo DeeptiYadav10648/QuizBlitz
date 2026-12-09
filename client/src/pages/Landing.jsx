@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  Crown,
   Heart,
   Lock,
   QrCode,
@@ -15,6 +14,7 @@ import Navbar from '../components/common/Navbar.jsx';
 import Button from '../components/common/Button.jsx';
 import Modal from '../components/common/Modal.jsx';
 import { PLAYER_SESSION_KEY } from '../services/api.js';
+import ArenaMascot from '../components/game/ArenaMascot.jsx';
 import { ANSWER_THEMES } from '../utils/colors.js';
 
 const PREVIEW_OPTIONS = [
@@ -75,7 +75,7 @@ export default function Landing() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="arena-stage min-h-screen flex flex-col">
       <Navbar />
 
       <main className="flex-1">
@@ -89,9 +89,9 @@ export default function Landing() {
             </div>
 
             <div className="space-y-4">
-              <h1 className="font-display text-4xl font-bold leading-[1.06] tracking-tight text-white sm:text-6xl">
+              <h1 className="arena-title font-display text-5xl font-extrabold leading-[1.04] tracking-tight text-white sm:text-7xl">
                 Bring the room{' '}
-                <span className="block bg-gradient-to-r from-violet-300 via-purple-400 to-fuchsia-400 bg-clip-text text-transparent">
+                <span className="block text-[#ffcf66]">
                   to life.
                 </span>
               </h1>
@@ -104,12 +104,12 @@ export default function Landing() {
             {/* Join a game card */}
             <div
               id="join-card"
-              className="arena-glass max-w-xl rounded-3xl p-5 sm:p-6 shadow-glow"
+              className="arena-glass arena-join-card max-w-xl rounded-3xl p-5 sm:p-6"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-base font-bold text-white">
                   <Users className="h-5 w-5 text-violet-300" />
-                  Join a game
+                  Enter game code
                 </div>
                 {savedSession?.playerToken && savedSession?.pin && (
                   <Link
@@ -128,6 +128,9 @@ export default function Landing() {
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    maxLength={7}
+                    aria-invalid={Boolean(pinError)}
+                    aria-describedby={pinError ? 'pin-error' : undefined}
                     aria-label="6-digit Game PIN"
                     placeholder="000 000"
                     value={formattedPin}
@@ -143,7 +146,7 @@ export default function Landing() {
                 </Button>
               </form>
 
-              {pinError && <p className="mt-2.5 text-xs font-semibold text-rose-400">{pinError}</p>}
+              {pinError && <p id="pin-error" role="alert" className="mt-2.5 text-xs font-semibold text-rose-300">{pinError}</p>}
 
               <p className="mt-3.5 flex items-center justify-center gap-2 text-xs text-slate-300 sm:justify-start">
                 <QrCode className="h-4 w-4 text-violet-300" />
@@ -152,55 +155,21 @@ export default function Landing() {
             </div>
           </div>
 
-          {/* Right column: Live Arena preview */}
-          <div className="relative lg:col-span-6">
-            <div className="pointer-events-none absolute -inset-4 rounded-full bg-violet-600/20 blur-3xl" />
-
-            <div className="arena-glass relative rounded-3xl p-5 sm:p-6 transition duration-300 lg:rotate-[1.2deg]">
-              {/* Top preview bar */}
-              <div className="mb-5 flex items-center justify-between gap-3">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/20 border border-rose-400/30 px-3 py-1 text-xs font-semibold text-rose-200">
-                  <span className="h-2 w-2 rounded-full bg-rose-400" /> Live
-                </span>
-                <p className="text-center font-display text-sm font-bold text-white sm:text-base">
-                  Which planet is known as the Red Planet?
-                </p>
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border-[3px] border-amber-400 bg-[#120A3A] font-display text-sm font-bold text-white">
-                  18s
-                </div>
-              </div>
-
-              {/* Mini podium preview */}
-              <div className="mb-5 grid grid-cols-3 items-end gap-3 px-2 pt-3">
-                <div className="rounded-2xl border border-sky-400/30 bg-sky-500/15 p-3 text-center">
-                  <p className="text-xs font-bold text-sky-300">2nd</p>
-                  <p className="mt-1 truncate text-sm font-bold text-white">Rohan</p>
-                  <p className="text-xs font-semibold text-sky-200">8,420</p>
-                </div>
-                <div className="rounded-2xl border border-amber-400/50 bg-gradient-to-b from-amber-400/25 to-amber-600/15 p-3.5 text-center shadow-lg">
-                  <Crown className="mx-auto mb-1 h-4 w-4 text-amber-300" />
-                  <p className="text-xs font-bold text-amber-300">1st</p>
-                  <p className="mt-0.5 truncate text-base font-extrabold text-white">Aarav</p>
-                  <p className="text-xs font-bold text-amber-200">9,850</p>
-                </div>
-                <div className="rounded-2xl border border-emerald-400/30 bg-emerald-500/15 p-3 text-center">
-                  <p className="text-xs font-bold text-emerald-300">3rd</p>
-                  <p className="mt-1 truncate text-sm font-bold text-white">Vihaan</p>
-                  <p className="text-xs font-semibold text-emerald-200">8,120</p>
-                </div>
-              </div>
-
-              {/* Shape + Color tiles */}
-              <div className="grid grid-cols-2 gap-3">
+          <div className="arena-hero-art lg:col-span-6" aria-hidden="true">
+            <div className="arena-hero-orbit" />
+            <span className="arena-hero-spark arena-hero-spark-gold">✦</span>
+            <span className="arena-hero-spark arena-hero-spark-blue">✦</span>
+            <ArenaMascot />
+            <div className="arena-hero-board">
+              <p className="font-display text-center text-base font-extrabold text-white">
+                Which planet is known as the Red Planet?
+              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
                 {PREVIEW_OPTIONS.map(opt => (
-                  <div
-                    key={opt.text}
-                    style={{ backgroundColor: opt.theme.color }}
-                    className="flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-md sm:text-base"
-                  >
-                    <span className="text-xl leading-none">{opt.theme.shape}</span>
-                    <span>{opt.text}</span>
-                  </div>
+                  <span key={opt.text} style={{ backgroundColor: opt.theme.color }}
+                    className="arena-answer rounded-xl px-3 py-2 text-sm font-bold text-white">
+                    {opt.theme.shape} {opt.text}
+                  </span>
                 ))}
               </div>
             </div>

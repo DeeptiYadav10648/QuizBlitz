@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
+import { API_BASE } from '../services/api.js';
 
-const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(
+const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || API_BASE).replace(
   /\/+$/,
   ''
 );
@@ -16,7 +17,7 @@ export function useSocket({ enabled = true, connectionKey, onConnect } = {}) {
 
   useEffect(() => {
     if (!enabled) return undefined;
-    const socket = io(SOCKET_URL, {
+    const socket = io(SOCKET_URL || undefined, {
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: Infinity,

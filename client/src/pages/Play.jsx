@@ -23,6 +23,7 @@ import Card from '../components/common/Card.jsx';
 import Spinner from '../components/common/Spinner.jsx';
 import AnswerButton from '../components/game/AnswerButton.jsx';
 import ArenaScene from '../components/game/ArenaScene.jsx';
+import ArenaMascot from '../components/game/ArenaMascot.jsx';
 
 export default function Play() {
   const navigate = useNavigate();
@@ -426,6 +427,7 @@ export default function Play() {
           </Card>
         ) : gameState.phase === 'LOBBY' ? (
           <Card className="space-y-4 p-8 text-center">
+            <ArenaMascot className="arena-mascot-small mx-auto" />
             <span className="inline-flex rounded-full bg-emerald-500/20 border border-emerald-400/30 px-4 py-1 text-xs font-bold uppercase tracking-wider text-emerald-200">
               You&apos;re In!
             </span>

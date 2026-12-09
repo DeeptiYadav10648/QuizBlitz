@@ -1,6 +1,6 @@
 # QuizBlitz backend
 
-Run with Node.js 22 or later and a MongoDB instance. From this directory, run `npm ci`, copy `.env.example` to `.env`, set `MONGO_URI` and a random `JWT_SECRET` of at least 32 characters, then run `npm run dev`. The API listens on `http://localhost:5000/api/v1` by default. Configure admin credentials for first-time bootstrap, AI credentials for question drafting, and Cloudinary for image uploads.
+Run with Node.js 22.12 or later and a MongoDB instance. From this directory, run `npm ci`, copy `.env.example` to `.env`, set `MONGO_URI` and a random `JWT_SECRET` of at least 32 characters, then run `npm run dev`. The API listens on `http://localhost:5000/api/v1` by default. Configure admin credentials for first-time bootstrap, AI credentials for question drafting, and Cloudinary for image uploads.
 
 ## System design
 

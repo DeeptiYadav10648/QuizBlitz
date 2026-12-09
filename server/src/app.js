@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { createServer } from 'node:http';
 import cors from 'cors';
 import express from 'express';
@@ -28,8 +30,28 @@ export function createApplication(db, config) {
   app.disable('x-powered-by');
   app.disable('etag');
   if (config.trustProxy) app.set('trust proxy', 1);
-  app.use(helmet(), cors({ origin: config.clientOrigin, exposedHeaders: ['ETag'] }), express.json({ limit: '512kb' }));
+  const socketOrigin = config.clientOrigin?.replace(/^http/, 'ws');
+  app.use(helmet({
+    contentSecurityPolicy: {
+      directives: {
+        connectSrc: ["'self'", ...(socketOrigin ? [socketOrigin] : [])],
+        fontSrc: ["'self'", 'https://fonts.gstatic.com'],
+        styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'],
+        imgSrc: ["'self'", 'data:', 'https:'],
+        upgradeInsecureRequests: null
+      }
+    }
+  }), cors({ origin: config.clientOrigin, exposedHeaders: ['ETag'] }), express.json({ limit: '512kb' }));
   app.use('/api/v1', createApi({ db, auth, games, io, config, ready: () => ready }));
+  app.use('/api', (_req, _res, next) => next(new ApiError(404, 'NOT_FOUND')));
+  const index = config.staticDir && join(config.staticDir, 'index.html');
+  if (index && existsSync(index)) {
+    app.use(express.static(config.staticDir, { index: false }));
+    app.get('/{*path}', (req, res, next) => {
+      if (req.path.startsWith('/socket.io') || !req.accepts('html') || /\.[^/]+$/.test(req.path)) return next();
+      res.set('Cache-Control', 'no-cache').sendFile(index);
+    });
+  }
   app.use((_req, _res, next) => next(new ApiError(404, 'NOT_FOUND')));
   app.use(errorHandler);
   return { server, io, auth, games, drain: () => { ready = false; } };
