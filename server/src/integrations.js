@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { v2 as cloudinary } from 'cloudinary';
 import { z } from 'zod';
 import { ApiError, id, question, questionType, requireCondition } from './contracts.js';
@@ -55,68 +56,64 @@ function usableDrafts(raw, input) {
   return { drafts, rejected };
 }
 
-const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function providerFailure(status) {
-  if (status === 429) {
-    return new ApiError(429, 'AI_PROVIDER_RATE_LIMITED',
-      'The AI provider rate limit was reached. Try again shortly.');
-  }
-  if (status >= 500) {
-    return new ApiError(503, 'AI_PROVIDER_UNAVAILABLE',
-      'The AI provider is temporarily busy. Try again shortly.');
-  }
-  return new ApiError(502, 'AI_GENERATION_FAILED', 'The AI provider rejected the request.');
-}
-
-async function providerRequest(config, input) {
-  const url = config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions';
-  const body = JSON.stringify({
-    model: config.aiModel, response_format: { type: 'json_object' },
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: JSON.stringify({
-        count: input.count, types: input.types, difficulty: input.difficulty, source: input.source,
-        ...(input.avoid ? { avoid: input.avoid } : {})
-      }) }
-    ]
-  });
-  const deadline = Date.now() + 50000;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) break;
-    let response;
-    try {
-      response = await fetch(url, {
-        method: 'POST',
-        signal: AbortSignal.timeout(Math.min(45000, Math.max(1000, remaining))),
-        headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
-        body
-      });
-    } catch {
-      if (attempt === 2 || Date.now() >= deadline) break;
-      await sleep(config.aiRetryDelayMs ?? 300);
-      continue;
-    }
-    if (response.ok) return response;
-    if (!RETRYABLE_STATUS.has(response.status) || attempt === 2) {
-      throw providerFailure(response.status);
-    }
-    await sleep(config.aiRetryDelayMs ?? 300);
-  }
-  throw new ApiError(503, 'AI_PROVIDER_UNAVAILABLE',
-    'The AI provider is temporarily busy. Try again shortly.');
-}
-
 async function requestDrafts(config, input) {
-  const response = await providerRequest(config, input);
-  let payload;
+  const signal = AbortSignal.timeout(45000);
+  const endpoint = config.aiBaseUrl.replace(/\/$/, '') + '/chat/completions';
+  const options = {
+    method: 'POST', signal,
+    headers: { Authorization: 'Bearer ' + config.aiKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: config.aiModel, response_format: { type: 'json_object' },
+      messages: [
+        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'user', content: JSON.stringify({
+          count: input.count, types: input.types, difficulty: input.difficulty, source: input.source,
+          ...(input.avoid ? { avoid: input.avoid } : {})
+        }) }
+      ]
+    })
+  };
+  let response;
   try {
-    payload = await response.json();
-  } catch {
-    throw new ApiError(422, 'AI_INVALID_OUTPUT', 'The AI response was not valid JSON');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await fetch(endpoint, options);
+      } catch (error) {
+        if (signal.aborted || ['TimeoutError', 'AbortError'].includes(error.name) || attempt === 2) throw error;
+        await delay(300 * 2 ** attempt, undefined, { signal });
+        continue;
+      }
+      if (attempt === 2 || ![429, 500, 502, 503, 504].includes(response.status)) break;
+      const retryAfter = response.headers?.get('retry-after');
+      if (response.status === 429 && !retryAfter) break;
+      const wait = retryAfter ? Number(retryAfter) * 1000 : 300 * 2 ** attempt;
+      if (!Number.isFinite(wait) || wait > 5000) break;
+      await response.body?.cancel();
+      await delay(Math.max(wait, 300 * 2 ** attempt), undefined, { signal });
+    }
+  } catch (error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      throw new ApiError(504, 'AI_TIMEOUT', 'The AI provider timed out. Try fewer questions.');
+    }
+    throw new ApiError(502, 'AI_CONNECTION_FAILED', 'Could not reach the AI provider.');
   }
+  if (!response.ok) {
+    const providerError = await response.json?.().catch(() => ({}));
+    const code = providerError?.error?.code;
+    const reason = providerError?.error?.details?.find(entry => entry.reason)?.reason;
+    if (['credit_balance_exhausted', 'insufficient_quota', 'billing_hard_limit_reached'].includes(code)) {
+      throw new ApiError(429, 'AI_QUOTA_EXHAUSTED', 'The AI project has no available API credits. Check provider billing.');
+    }
+    if (response.status === 429) throw new ApiError(429, 'AI_RATE_LIMITED', 'The AI provider rate limit was reached. Try again shortly.');
+    if ([401, 403].includes(response.status) || reason === 'API_KEY_INVALID') {
+      throw new ApiError(502, 'AI_AUTH_FAILED', 'Check the AI provider key and project permissions.');
+    }
+    if (response.status === 404 || code === 'model_not_found') {
+      throw new ApiError(502, 'AI_MODEL_UNAVAILABLE', 'Check the configured AI model and project access.');
+    }
+    throw new ApiError(502, 'AI_GENERATION_FAILED', 'The AI provider could not complete the request.');
+  }
+  const payload = await response.json();
   const parsed = parseAiContent(payload?.choices?.[0]?.message?.content);
   const { drafts, rejected } = usableDrafts(parsed.questions, input);
   return { drafts, rejected, tokensUsed: payload.usage?.total_tokens ?? 0 };

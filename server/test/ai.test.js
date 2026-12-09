@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { generateDrafts, regenerateDraft } from '../src/integrations.js';
 import { createFakeDb } from '../test-support/fake-db.js';
 
-const config = { aiKey: 'test-key', aiModel: 'test-model', aiBaseUrl: 'https://ai.test/v1/', aiRetryDelayMs: 0 };
+const config = { aiKey: 'test-key', aiModel: 'test-model', aiBaseUrl: 'https://ai.test/v1/' };
 const draft = {
   type: 'MCQ',
   text: 'What is 2 + 2?',
@@ -110,7 +110,7 @@ test('maps provider failures and missing configuration to API errors', async t =
 
   await assert.rejects(
     () => generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config),
-    error => error.code === 'AI_PROVIDER_UNAVAILABLE' && error.status === 503
+    error => error.code === 'AI_GENERATION_FAILED' && error.status === 502
   );
 
   await assert.rejects(
@@ -120,31 +120,30 @@ test('maps provider failures and missing configuration to API errors', async t =
   );
 });
 
-test('retries transient provider failures before giving up', async t => {
+test('maps exhausted OpenAI credits separately from invalid drafts and timeouts', async t => {
   const db = createFakeDb();
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
-    calls += 1;
-    return calls < 3 ? { ok: false, status: 503 } : response([draft]);
-  });
-
-  const result = await generateDrafts(db, 'host-1', {
-    topic: 'Arithmetic', count: 1, types: ['MCQ']
-  }, undefined, config);
-
-  assert.equal(calls, 3);
-  assert.equal(result.returnedCount, 1);
-  assert.equal(result.partial, false);
+  const body = { topic: 'Arithmetic', count: 1, types: ['MCQ'] };
+  const provider = t.mock.method(globalThis, 'fetch', async () => new Response(
+    JSON.stringify({ error: { code: 'credit_balance_exhausted', message: 'Provider-only details' } }),
+    { status: 429 }
+  ));
+  await assert.rejects(() => generateDrafts(db, 'host-1', body, undefined, config),
+    error => error.status === 429 && error.code === 'AI_QUOTA_EXHAUSTED' &&
+      !error.message.includes('Provider-only details'));
+  assert.equal((await db.collection('aijobs').findOne({ status: 'FAILED' })).error, 'AI_QUOTA_EXHAUSTED');
+  provider.mock.mockImplementation(async () => { throw new DOMException('Deadline', 'TimeoutError'); });
+  await assert.rejects(() => generateDrafts(db, 'host-1', body, undefined, config),
+    error => error.status === 504 && error.code === 'AI_TIMEOUT');
 });
 
-test('distinguishes provider rate limits from other failures', async t => {
+test('retries a temporary upstream outage once within the same deadline', async t => {
   const db = createFakeDb();
-  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 429 }));
-
-  await assert.rejects(
-    () => generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config),
-    error => error.code === 'AI_PROVIDER_RATE_LIMITED' && error.status === 429
-  );
+  const provider = t.mock.method(globalThis, 'fetch', async () => response([draft]));
+  provider.mock.mockImplementationOnce(async () => new Response(null, { status: 503 }));
+  const result = await generateDrafts(db, 'host-1', { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(result.returnedCount, 1);
+  assert.equal(provider.mock.callCount(), 2);
+  assert.equal(provider.mock.calls[0].arguments[1].signal, provider.mock.calls[1].arguments[1].signal);
 });
 
 test('rejects non-PDF uploads before calling the provider', async t => {
@@ -234,4 +233,15 @@ test('regeneration rejects an invalid replacement type', async t => {
     () => regenerateDraft(db, 'host-1', JOB_ID, { questionIndex: 0 }, config),
     error => error.code === 'AI_INVALID_OUTPUT' && error.status === 422
   );
+});
+
+test('retries twice on repeated transient upstream failures', async t => {
+  const db = createFakeDb();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => ++calls < 3
+    ? new Response(null, { status: 503 }) : response([draft]));
+  const result = await generateDrafts(db, 'host-1',
+    { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(calls, 3);
+  assert.equal(result.returnedCount, 1);
 });

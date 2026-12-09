@@ -5,11 +5,7 @@ import { AuthProvider } from './contexts/AuthContext.jsx';
 import ProtectedRoute from './components/common/ProtectedRoute.jsx';
 import Landing from './pages/Landing.jsx';
 import Join from './pages/Join.jsx';
-import Play from './pages/Play.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
 import Quizzes from './pages/host/Quizzes.jsx';
-import HostGame from './pages/host/HostGame.jsx';
 import GameHistory from './pages/host/GameHistory.jsx';
 import Library from './pages/Library.jsx';
 import Admin from './pages/Admin.jsx';
@@ -18,6 +14,10 @@ import Spinner from './components/common/Spinner.jsx';
 
 const QuizBuilder = lazy(() => import('./pages/host/QuizBuilder.jsx'));
 const Report = lazy(() => import('./pages/host/Report.jsx'));
+const Play = lazy(() => import('./pages/Play.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Register = lazy(() => import('./pages/Register.jsx'));
+const HostGame = lazy(() => import('./pages/host/HostGame.jsx'));
 
 export default function App() {
   return (

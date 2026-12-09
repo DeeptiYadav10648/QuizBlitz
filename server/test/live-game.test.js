@@ -20,7 +20,7 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
     async round(...input) { batches.push(input); },
     async finish(...input) { finishes.push(input); }
   }, (room, event, payload) => io.to(room).emit(event, payload), {
-    graceMs: 500, maxPlayers: 300, blockedNames: []
+    graceMs: 500, maxPlayers: 300, blockedNames: [], projectorOnly: true
   });
   bindRealtime(io, games, {
     async verify(token) {
@@ -75,11 +75,15 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
     })));
   }
   const shown = new Promise(resolve => player.once('question:show', resolve));
+  const projected = new Promise(resolve => host.once('question:show', resolve));
   await command(host, 'host:start');
   const question = await shown;
-  assert.deepEqual(question.options, [{ id: 'a', text: '4' }, { id: 'b', text: '3' }]);
+  assert.deepEqual(question.options, [{ id: '1' }, { id: '2' }]);
+  assert.equal(question.text, undefined);
+  assert.equal(question.imageUrl, undefined);
+  assert.equal((await projected).text, '2 + 2?');
   assert.equal(question.acceptedAnswers, undefined);
-  const answer = { questionIndex: 0, optionIds: ['a'] };
+  const answer = { questionIndex: 0, optionIds: ['1'] };
   assert.equal((await command(player, 'answer:submit', answer)).data.accepted, true);
   player.disconnect();
   const rejoined = await client();
@@ -87,6 +91,8 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   assert.equal(state.data.submitted, true);
   assert.equal(state.data.score, 0);
   assert.equal(state.data.result, undefined);
+  assert.equal(state.data.question.text, undefined);
+  assert.deepEqual(state.data.question.options, [{ id: '1' }, { id: '2' }]);
   assert.equal((await command(rejoined, 'answer:submit', answer)).data.accepted, true);
   assert.equal((await command(rejoined, 'game:sync')).data.score, 0);
   const paused = new Promise(resolve => rejoined.once('game:paused', resolve));
@@ -95,13 +101,17 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   const replacementHost = await client();
   const resumed = await command(replacementHost, 'host:authenticate', { gameId, token: 'demo-jwt' });
   assert.equal(resumed.data.paused, false);
+  assert.equal(resumed.data.roundResponses, undefined);
   const reveal = new Promise(resolve => rejoined.once('question:reveal', resolve));
   const result = new Promise(resolve => rejoined.once('answer:result', resolve));
-  await command(other, 'answer:submit', { questionIndex: 0, optionIds: ['b'] });
+  const hostAnswers = new Promise(resolve => replacementHost.once('question:responses', resolve));
+  let leakedAnswers = false;
+  rejoined.on('question:responses', () => { leakedAnswers = true; });
+  await command(other, 'answer:submit', { questionIndex: 0, optionIds: ['2'] });
   assert.equal(game.phase, 'QUESTION');
   const latencies = await Promise.all([last, ...additional].map(async player => {
     const started = performance.now();
-    const ack = await command(player, 'answer:submit', { questionIndex: 0, optionIds: ['b'] });
+    const ack = await command(player, 'answer:submit', { questionIndex: 0, optionIds: ['2'] });
     assert.equal(ack.data?.accepted, true);
     return performance.now() - started;
   }));
@@ -111,8 +121,14 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   }
   assert.deepEqual((await reveal).correctIds, ['a']);
   assert.ok((await result).totalScore > 0);
+  const responses = await hostAnswers;
+  assert.deepEqual(responses.players.find(p => p.nickname === 'Player One').choices, ['4']);
+  assert.deepEqual(responses.players.find(p => p.nickname === 'Player Two').choices, ['3']);
+  assert.equal((await command(other, 'game:sync')).data.roundResponses, undefined);
+  assert.deepEqual((await command(replacementHost, 'game:sync')).data.roundResponses, responses);
+  assert.equal(leakedAnswers, false);
   await delay(110);
-  assert.equal((await command(rejoined, 'answer:submit', { ...answer, optionIds: ['b'] })).error.code, 'ALREADY_ANSWERED');
+  assert.equal((await command(rejoined, 'answer:submit', { ...answer, optionIds: ['2'] })).error.code, 'ALREADY_ANSWERED');
   const final = new Promise(resolve => rejoined.once('final:rank', resolve));
   assert.equal((await command(replacementHost, 'host:next')).success, true);
   assert.equal((await final).rank, 1);

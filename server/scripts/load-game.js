@@ -78,7 +78,7 @@ try {
   }
   const durationMs = performance.now() - joinStarted;
   let question = await Promise.all([
-    waitFor(host, 'question:show'), emit(host, 'host:start')
+    waitFor(players[0], 'question:show'), emit(host, 'host:start')
   ]).then(([shown]) => shown);
   const answers = [];
   const errors = [];
@@ -102,7 +102,7 @@ try {
     if (question.index + 1 === question.total) break;
     await Promise.all([waitFor(host, 'leaderboard'), emit(host, 'host:next')]);
     await sleep(110);
-    [question] = await Promise.all([waitFor(host, 'question:show'), emit(host, 'host:next')]);
+    [question] = await Promise.all([waitFor(players[0], 'question:show'), emit(host, 'host:next')]);
   }
   await emit(host, 'host:next');
   await sleep(110);
