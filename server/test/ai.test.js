@@ -234,3 +234,14 @@ test('regeneration rejects an invalid replacement type', async t => {
     error => error.code === 'AI_INVALID_OUTPUT' && error.status === 422
   );
 });
+
+test('retries twice on repeated transient upstream failures', async t => {
+  const db = createFakeDb();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => ++calls < 3
+    ? new Response(null, { status: 503 }) : response([draft]));
+  const result = await generateDrafts(db, 'host-1',
+    { topic: 'Arithmetic', count: 1, types: ['MCQ'] }, undefined, config);
+  assert.equal(calls, 3);
+  assert.equal(result.returnedCount, 1);
+});

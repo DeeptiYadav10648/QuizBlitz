@@ -75,11 +75,21 @@ async function requestDrafts(config, input) {
   };
   let response;
   try {
-    response = await fetch(endpoint, options);
-    if ([502, 503, 504].includes(response.status)) {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        response = await fetch(endpoint, options);
+      } catch (error) {
+        if (signal.aborted || ['TimeoutError', 'AbortError'].includes(error.name) || attempt === 2) throw error;
+        await delay(300 * 2 ** attempt, undefined, { signal });
+        continue;
+      }
+      if (attempt === 2 || ![429, 500, 502, 503, 504].includes(response.status)) break;
+      const retryAfter = response.headers?.get('retry-after');
+      if (response.status === 429 && !retryAfter) break;
+      const wait = retryAfter ? Number(retryAfter) * 1000 : 300 * 2 ** attempt;
+      if (!Number.isFinite(wait) || wait > 5000) break;
       await response.body?.cancel();
-      await delay(300, undefined, { signal });
-      response = await fetch(endpoint, options);
+      await delay(Math.max(wait, 300 * 2 ** attempt), undefined, { signal });
     }
   } catch (error) {
     if (error.name === 'TimeoutError' || error.name === 'AbortError') {
