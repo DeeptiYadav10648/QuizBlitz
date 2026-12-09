@@ -1,0 +1,225 @@
+# QuizBlitz team plan
+
+**Source** · PS04, *Kahoot Battle — Live Quiz Arena*, sections 1–23.  
+**Architecture baseline** · [Devang’s design.md at b0cfb47](https://github.com/DeeptiYadav10648/QuizBlitz/blob/b0cfb47539188e2a417f4f587d0d433af9485c00/.kiro/specs/kahoot-battle-live-quiz-arena/design.md), reviewed from remote `master`. This is the implementation plan.
+
+## 1. What we are building
+
+A host creates a quiz manually or drafts questions with AI from a topic or a text-based PDF. The host launches it on a projector and shares a six-digit PIN or QR code. Players join from phones with nicknames, answer timed questions, and see their own results and rank. The host controls the session and gets a final report and CSV. A seeded admin account supports the role model, with platform moderation and metrics planned for P1.
+
+The central engineering challenge is running one fair game for up to 300 players. The server controls the phase, deadline and scoring. Phones render timers and submit answers. The game engine keeps live state in memory and writes results to MongoDB in batches.
+
+| Priority | PS work | Delivery check |
+|---|---|---|
+| P0 | AUTH-1 | Host signup, login and logout with JWT, seeded Admin, anonymous player join. |
+| P0 | QZ-1/2 | Quiz CRUD, cover and question images, drag reorder, 5–120 second limits, 0/1×/2× points, MCQ, true/false, short text and polls. MCQ has 2–4 options and exactly one correct answer. Short text has at least one accepted answer. |
+| P0 | AI-1 | Generate a requested number of questions from a topic or PDF, validate them, and let the host edit, delete and approve drafts in the builder. |
+| P0 | GAME-1/2/3/4/6 | PIN and QR, live lobby, lock/kick, start/next/skip/end, distinct projector and phone layouts, server timer and fair scoring, reconnect for host and players. Include the host-disconnect pause and resume rule from §12. |
+| P0 | REP-1 | Host-owned report with summary, per-question accuracy, hardest three questions, player results and CSV. |
+| P1 | GAME-5/7, LIB-1, PERF-1, ADM-1 | Early reveal when all connected players answer, nickname moderation and rename, public quiz search/filter/copy, measured 300-player performance, admin users/moderation/metrics. Duplicate nicknames still require handling under the §12 edge cases. |
+| P2 | AI-2, GAME-8, ASYNC-1 and extras | AI difficulty/Bloom tags and single-question regeneration, team-average scores, self-paced assignments with deadlines, slider, Redis adapter and other bonus items. |
+
+**MULTI** appears in the glossary, scoring rules and rubric but is missing from the explicit P0 builder list. Schedule it after the four named P0 types and before optional modes. Verify partial-credit and streak cases with the team before freezing tests.
+
+## 2. System architecture
+
+```mermaid
+flowchart LR
+    H["React host builder and projector"]
+    P["React player phone"]
+    A["React admin"]
+    API["Express REST API"]
+    S["Socket.IO gateway"]
+    E["Game engine: phase, timers, answers, scoring"]
+    DB[("MongoDB: quizzes, snapshots, players, AI jobs")]
+    AI["PDF text extraction and LLM draft validation"]
+    M["Cloudinary media"]
+    R[("Optional Redis: shared hot state and Socket.IO adapter")]
+    E -.-> R
+    S -.-> R
+    H <-->|REST| API
+    P -->|PIN and nickname| API
+    A <-->|REST| API
+    H <-->|Host controls and projector updates| S
+    P <-->|Answers, snapshots and personal results| S
+    S <--> E
+    API <-->|Launch and join| E
+    API <--> DB
+    E -->|Round batches and final results| DB
+    API <--> AI
+    API --> M
+```
+
+Use React with Vite, Node.js with Express and Socket.IO, MongoDB with Mongoose, and shared validation rules with Zod. Put UI routes and components in `client/src`, REST handlers and models in `server/src`, and engine and socket handlers in `server/src/realtime`. Keep scoring, AI and reports in separate server services. Put seed code in `server/scripts` and the load scenario in `loadtest`.
+
+Devang’s design uses Node memory for the P0 live engine, with Redis available for shared hot state and the Socket.IO adapter when scaling. Run one authoritative Node process for P0. Per game, keep the current phase, question deadlines, connected players, scores and accepted answers in memory. Use role-specific rooms for shared updates and private emits for individual results. Throttle the host's answer counter to once every 500 ms and lobby list updates to once every 500 ms. Calculate the top five at the leaderboard phase. Flush a round using idempotent bulk writes keyed by player and question, and gate report availability on completed persistence. Browser reconnect restores state from the live process. Recovery after server restart or horizontal scaling needs a separate state-recovery design with a single timer owner per game.
+
+Use React Context and hooks for shared client state, Tailwind for styling, Framer Motion for podium and leaderboard transitions, dnd-kit for builder reorder, and Recharts for reports. Use Multer, pdf-parse, Cloudinary and an LLM in JSON mode on the server. Deploy the static frontend on Vercel or Netlify, the Express/Socket.IO service on Render or Railway, and persistence on MongoDB Atlas. Expose the API and socket URLs through frontend environment configuration. Run Artillery against the deployed socket environment for the 300-player test.
+
+### Data ownership
+
+| Collection | Responsibility |
+|---|---|
+| `users` | Unique email, name, bcrypt hash, HOST/ADMIN role and active status. |
+| `quizzes` | Owner, title, description, cover, visibility, subject, ordered question definitions and play count. |
+| `games` | Quiz and host IDs, active PIN, phase, current index, timestamps and immutable quiz snapshot taken at launch. Use a database uniqueness constraint for active PINs and release them at end. |
+| `players` | Game, nickname, hashed token, join order, connection/kick status, score, streak and round answers. Index by game and score. |
+| `aijobs` | Host, source type, status, validated draft questions, error and token usage. |
+
+## 3. Live round and scoring
+
+1. **Lobby.** Create a randomly generated unique active PIN and QR link. Players enter a nickname and store a game-scoped token. Enforce capacity and nickname uniqueness atomically. The host can lock the lobby, kick players and start once at least one player has joined.
+2. **Question.** The server records release time and deadline and broadcasts a sanitized question. The projector shows the prompt, timer and answer count. Phones use colour and shape buttons or a short-text input, then show a waiting state. Exclude correct IDs, correctness flags and accepted text from player payloads and reconnect snapshots until reveal.
+3. **Submit.** Check identity, game, phase, question index, deadline and answer shape. Capture receive time on arrival. Accept the first valid answer per player/question, acknowledge it promptly and keep retries idempotent. Reject submissions outside the window with `ANSWER_WINDOW_CLOSED`. Use the 500 ms grace window for network delay.
+4. **Reveal.** Close on timeout, skip, or the P1 all-connected-players-answered condition. Emit the distribution and answer key, then send each player their own correctness, points, streak and rank privately. Persist the batch once.
+5. **Leaderboard and finish.** Reveal moves to the top five on host action or after five seconds. The host advances to the next question. The last reveal goes to the podium, with a shared top three and private final rank. Finalize results before opening the report.
+6. **Reconnect.** A player token restores the current phase, existing submission, remaining time and score. A kicked player stays blocked. On host disconnect freeze the timer for up to 60 seconds and show a waiting state. Resume after reauthenticating the game owner, including from another device. Proposed timeout behavior is to end the game and persist completed rounds.
+
+```text
+responseMs  = clamp(receivedAt - releasedAt - serverMeasuredRtt / 2, 0, timeLimitMs)
+basePoints  = 1000 * multiplier
+speedPoints = correct ? round(basePoints * (1 - responseMs / timeLimitMs / 2)) : 0
+streakBonus = correct && streak >= 2 ? min(100 * (streak - 1), 500) : 0
+```
+
+Use server-measured RTT and raw server receive time for the cutoff. For a 20-second standard round, corrected response times of 4.2 s and 12 s score 895 and 700. Wrong answers reset streaks. Polls score zero and preserve streaks. For zero-point questions, the proposed interpretation is zero points including bonuses. Normalize typed answers by trimming, lowercasing and collapsing whitespace. For MULTI, apply the PS partial-credit factor `max(0, (correctChosen - wrongChosen) / totalCorrect)` to speed points. Sort rankings by score descending, total response time ascending, then join order.
+
+## 4. Shared contracts
+
+### REST and screens
+
+Use `/api/v1`, JWT bearer auth for protected requests, success/error envelopes from §10, and consistent pagination for lists. Document logout behavior, status codes and error codes in the REST collection. Use multipart for uploads.
+
+| Area | Routes and screens |
+|---|---|
+| Auth and join | `POST /auth/register`, `/auth/login`, and `/auth/logout`. Landing `/`, `/join/:pin` and `/play`; `POST /games/:pin/join` returns the player token. |
+| Quizzes | `GET/POST /quizzes`, `GET/PATCH/DELETE /quizzes/:id`, `POST /quizzes/:id/duplicate`. Dashboard `/host/quizzes` and builder `/host/quizzes/:id/edit`. |
+| AI | `POST /ai/generate` accepts a topic or PDF plus count, types and difficulty. The builder shows drafts for review. |
+| Live game | `POST /games` with quiz ID returns game ID and PIN. Host projects `/host/game/:pin`; phones use `/play`. |
+| Reports | Owner-only `GET /games/:id/report` and `GET /games/:id/report.csv`. Screen `/host/reports/:gameId`. |
+| Library and admin | Host `GET /library` plus duplicate endpoint for public quizzes. Admin `GET/PATCH /admin/…` for users/moderation and read-only metrics. Screens `/library` and `/admin`. |
+
+### REST endpoint reference
+
+All paths below are relative to `/api/v1`. **PS** identifies endpoints listed in §10. **Design** identifies concrete routes defined by Devang’s design. **Proposed** identifies additions or implementation choices.
+
+| Method and path | Source | Access | Request → successful response |
+|---|---|---|---|
+| `POST /auth/register` | PS | Public | `{name,email,password}` → 201 `{user,accessToken}`, role HOST |
+| `POST /auth/login` | PS | Public | `{email,password}` → `{user,accessToken}` for active host or admin |
+| `POST /auth/logout` | Design, P0 flow | Authenticated | Revoke current session and close its authenticated sockets → 200 |
+| `GET /auth/me` | Design | Authenticated | Current `{id,name,email,role}` |
+| `POST /auth/refresh` | Proposed, optional | Refresh session | Rotate refresh credential → new access token. Use a secure HttpOnly cookie and configure CSRF protection for cookie-based requests. |
+| `GET /quizzes` | PS | Host | Pagination, search, sort → paginated own quiz summaries |
+| `POST /quizzes` | PS | Host | `{title,description?,coverUrl?,visibility,subject?,questions}` → 201 quiz |
+| `GET /quizzes/:id` | PS | Owner | Full quiz for editing, with answer keys |
+| `PATCH /quizzes/:id` | PS | Owner | Changed quiz fields, ordered question array for reorder → updated quiz. Proposed `If-Match` precondition for autosave. |
+| `DELETE /quizzes/:id` | PS | Owner | Delete quiz → 200. Existing games retain their snapshots and reports. |
+| `POST /quizzes/:id/duplicate` | PS | Host, own or public source | Optional new title → 201 copy owned by caller |
+| `GET /library` | PS, P1 | Host | Search, subject, sort and pagination → public quiz summaries |
+| `GET /library/:id` | Proposed, P1 | Host | Preview published quiz with public fields, subject and question count |
+| `POST /uploads/images` | Proposed | Host | Multipart `image` → 201 `{url,assetId}` for cover/question image |
+| `POST /ai/generate` | PS | Host | Multipart fields `count,types,difficulty` and either `topic` or a `pdf` file → `{jobId,draftQuestions}`. Optional async mode returns 202 and a job URL. |
+| `GET /ai/jobs/:id` | Proposed, async | Job owner | `{status,draftQuestions?,error?}`; save approved questions through quiz create/update |
+| `POST /games` | PS | Quiz owner | `{quizId}` → 201 `{gameId,pin}` after snapshot creation. Proposed idempotency key prevents duplicate launches. |
+| `POST /games/:pin/join` | PS | Public | `{nickname}` → 201 `{gameId,playerId,playerToken}`; PIN is a six-digit string |
+| `GET /games` | Proposed | Host | Pagination and status filter → own game history |
+| `GET /games/:id` | Proposed | Game owner | Game summary and phase. Live state comes from the authenticated socket snapshot. |
+| `GET /games/:id/report` | PS | Game owner | Completed report with totals, ordered question stats and player results. Proposed pagination for the player table. |
+| `GET /games/:id/report.csv` | PS | Game owner | `text/csv` attachment with player results; escape spreadsheet formula prefixes in user-entered fields |
+| `GET /admin/users` | Design, P1 | Admin | Search, role, status and pagination → paginated user summaries |
+| `PATCH /admin/users/:id` | Design, P1 | Admin | `{isActive}` → updated profile; invalidate disabled user's sessions |
+| `GET /admin/moderation` | Design, P1 | Admin | Filters and pagination → flagged quiz queue |
+| `PATCH /admin/quizzes/:id/moderation` | Proposed under PS family, P1 | Admin | `{status,reason?}` → updated moderation state; removed quizzes disappear from the public library |
+| `GET /admin/metrics` | Design, P1 | Admin | `{liveGames,playersOnline,asOf}` |
+| `GET /health/live`, `GET /health/ready` | Proposed | Deployment probes | Minimal status. Readiness returns 503 when the service cannot accept new traffic. |
+
+JSON responses use `{success:true,data,message?}` or `{success:false,error:{code,message,details?}}`. Lists return `{items,page,limit,total,totalPages}` with capped page sizes. Use 400 for malformed or invalid input, 401 for missing/invalid credentials, 403 for a denied permission, 404 for missing resources, 409 for conflicts such as `NICKNAME_TAKEN`, `LOBBY_LOCKED`, `GAME_FULL` or `REPORT_NOT_READY`, 412 for stale quiz revisions, 413 for oversized files, 415 for unsupported media, 429 for rate limiting and 500 for unexpected failures. CSV is the success-format exception and uses JSON for errors.
+
+### Socket.IO event reference
+
+Use Socket.IO over TLS with an explicitly allowed frontend origin. A host authenticates with a JWT and game ownership. A player binds the PIN and scoped token via `player:connect` before subscribing or answering. Validate every command against socket identity and game state. Use Socket.IO clients for this protocol.
+
+| Event | Direction and audience | Source | Payload and handling |
+|---|---|---|---|
+| `player:connect` | Player → server | PS | `{pin,playerToken}` → snapshot or auth error |
+| `host:authenticate` | Host → server | Design | `{gameId,token}` verified for game ownership → owner snapshot |
+| `game:sync` | Bound host/player → server | Proposed | Request latest snapshot after a reconnect or version gap |
+| `host:start` | Host → server | PS | Start from lobby with at least one eligible player |
+| `host:next` | Host → server | PS | Advance reveal, leaderboard or final podium flow as allowed |
+| `host:skip` | Host → server | PS | Close active question and enter reveal |
+| `host:kick` | Host → server | PS | `{playerId}`; remove player and invalidate rejoin for this game |
+| `host:end` | Host → server | PS | Finalize game via the engine and persist results |
+| `host:lock-lobby` | Host → server | Design, P0 flow | Lock new joins while allowing eligible reconnects |
+| `host:rename` | Host → server | Proposed, P1 | `{playerId,nickname}`; apply uniqueness and moderation rules |
+| `host:pause`, `host:resume` | Host → server | Proposed | Freeze or restore the timer; automatic host-disconnect pause uses the same engine transition |
+| `lobby:players` | Server → host | PS | `{players:[{playerId,nickname,connected}],locked}`; batch roster updates |
+| `question:show` | Server → game | PS | `{index,total,type,text,imageUrl,options:[{id,text}],timeLimitSec,releasedAt}` per Design; proposed `deadlineAt` for display sync |
+| `answer:submit` | Player → server | PS | `{questionIndex,optionIds?,text?,clientElapsedMs?}`; select option IDs or text according to type |
+| `answer:ack` | Server → submitting player | PS | `{questionIndex,accepted,code?}`; retry of the accepted answer returns its original status |
+| `answer:count` | Server → host | PS | `{answered,total}`; emit at most every 500 ms |
+| `question:reveal` | Server → game | PS | `{questionIndex,correctIds,distribution}`; use type-specific reveal fields for short text and polls |
+| `answer:result` | Server → individual player | Design, PS private result | `{correct,points,streak,rank}` |
+| `leaderboard` | Server → game | PS | `topPlayers[]` with rank, nickname, score and rank delta; up to five entries |
+| `game:podium` | Server → game | PS | `topPlayers[]` with rank, nickname and score; up to three entries |
+| `final:rank` | Server → individual player | Design, PS private rank | `{rank,total}` |
+| `game:state` | Server → subscribed host/players | Design | Host receives `{phase,currentIndex,playerCount}`, player receives `{phase,currentIndex,score,streak}`. Proposed additions include `stateVersion` and timer fields. |
+| `game:paused`, `game:resumed` | Server → game | Design | Notify clients of engine pause or resume. |
+| `kicked` | Server → affected player | Design | Notify then disconnect the player and clear the local game session |
+| `game:ended` | Server → game | Proposed | `{gameId,reason}`; host checks report readiness through REST |
+| `ping`, `pong` | Player → server, server → player | Design | Echo the timestamp for client diagnostics. |
+| `latency:probe` | Server ↔ socket | Proposed | Server emits probe and measures time until acknowledgement; use bounded RTT samples for scoring |
+
+Host commands use Socket.IO acknowledgement callbacks with an outcome and state version. Include a request ID for commands that may be retried and an expected state version for phase-changing commands so a stale double-click cannot skip two rounds. Use stable socket errors such as `UNAUTHORIZED`, `INVALID_TOKEN`, `FORBIDDEN`, `GAME_NOT_FOUND`, `INVALID_PHASE`, `STALE_STATE`, `STALE_QUESTION`, `ALREADY_ANSWERED`, `ANSWER_WINDOW_CLOSED`, `KICKED` and `RATE_LIMITED`.
+
+The reconnect snapshot includes game ID, role-appropriate phase payload, question index, server time, deadline or paused remaining time, and state version. A player snapshot adds only that player's submission and score. Role-specific serialization applies to both snapshots and broadcasts. Keep high-volume count updates separate from phase versioning. Reconcile from a snapshot when delivery is interrupted.
+
+Publish an OpenAPI contract and a Socket.IO event catalogue alongside the implementation. Exercise both with a real host and player client, including auth failures, repeated requests, invalid phase transitions, and reconnection after an accepted answer.
+
+### Contract decisions before implementation
+
+- Keep host and player reconnect in P0 as required by PS04. Devang’s future-enhancements list places reconnect under P1.
+- Use Devang’s 500 ms host counter interval as the current design baseline. PS04’s hint suggests 250 ms. Measure the counter and answer acknowledgements independently.
+- Devang’s player handler returns `ALREADY_ANSWERED` for duplicates. Preserve the first accepted answer and agree whether an exact retry returns the original acknowledgement before implementing the client. Use an atomic check-and-write if Redis holds answers.
+- Keep server-verified timing for score calculation. Client ping/pong and `clientElapsedMs` can support diagnostics.
+
+### AI, authorization and UI
+
+- Accept text PDFs up to 10 MB, extract server-side and bound provider input to roughly 12,000 characters. Cap requested count and use the same schema as manual questions. Return actionable errors for unreadable PDFs, invalid output and provider failures. Publish drafts only after host review.
+- Verify host ownership on protected REST and socket actions and verify the role on admin routes. Hash player tokens, rate-limit auth and joins per IP and answers per socket, validate inputs, escape user text, restrict upload types/sizes and configure helmet, CORS and Mongo input sanitization. Keep secrets in environment variables.
+- Use game-show contrast and original QuizBlitz branding. Make the projector readable at classroom distance and phone controls usable at 360 px, with shape plus colour, 64 px tap targets and clear waiting states. Include reveal bars, leaderboard movement and podium animation. Give data screens loading, empty, success and error states. Builder work includes inline validation, autosave and keyboard support.
+
+## 5. Team division
+
+Deepti owns integration and is the primary merge-conflict resolver. The four implementation lanes below are proposed ownership slots. Fill in teammate names once the roster is available. If Deepti also takes a feature lane, keep the integration responsibilities explicit.
+
+| Owner / lane | Work and handoff |
+|---|---|
+| **Deepti · Integration** | Establish shared path and event conventions, review cross-lane changes, resolve merge conflicts with input from affected owners, run end-to-end verification and coordinate release. Use the contract agreed by both owners when resolving API or schema conflicts. |
+| **Realtime lead** | Game engine, socket auth and rooms, timer/phase ownership, lobby controls, reconnect, pause/resume, throttling and load script. Hand frontend the event fixtures and backend the round persistence contract. |
+| **Backend lead** | Auth/RBAC, quiz CRUD, shared validation, Mongo models and seeds, scoring, bulk persistence, report and CSV. Take public library and admin APIs after P0. Hand AI the question schema and realtime the scoring and result interfaces. |
+| **AI lead** | PDF upload/extraction, provider call, JSON validation, draft review UI and failure states. Connect review to builder through the shared Zod question shape. |
+| **Frontend lead** | Landing, auth, join, phone controller, projector, quiz dashboard/builder, report UI, responsive and accessible states, podium and charts. Integrate AI drawer and add library/admin screens after core flow. |
+
+Agree on shared schemas and event payloads before parallel work. Keep changes small and open a pull request per branch. For assistant-made commits, verify both author and committer are Deepti and verify the Deepti GitHub account before any authenticated remote operation. Create a fresh `codex/` branch for each assistant-authored commit. Teammates use their own identities for their own contributions as required by the exam. Deepti coordinates resolution and reruns the affected flows before merge.
+
+## 6. Milestones and acceptance
+
+| Milestone | Done when |
+|---|---|
+| Plan (~5%) | Assign owners, confirm the open scoring/timeout choices, and agree on REST/event contracts and data models. |
+| Foundation (~15%) | React, Express and MongoDB communicate. Host auth, seeds, quiz CRUD and PIN join work. |
+| Core game (~35%) | A host and three real phones complete a game with server timing, scoring, reveal, ranks and podium. Verify late and duplicate rejection, locked lobbies, kick enforcement, access checks and sanitized pre-reveal frames. |
+| AI and reports (~20%) | Topic and PDF drafts can be edited and saved. Reports match the played snapshot after quiz edits. Verify CSV against final player scores. |
+| Polish (~15%) | Refresh a phone both before and after answering, resume the host from another device, test all phase states at 360 px and on a projector, and record the 300-player load test. Target joins under 2 seconds and p95 answer ack under 200 ms with no dropped answers during a last-second burst. |
+| Ship (~10%) | Deploy frontend, Socket.IO backend and MongoDB or verify a clean local setup. Finish README, environment example, API/event docs, demo and submission checklist. |
+
+### Submission checklist from the PS
+
+- [ ] Final code on the repository's default branch, evaluator access, visible contribution history and team roster.
+- [ ] README with fresh setup and seed steps, live links, role credentials, architecture, feature status, API docs and known limits. Commit a documented `.env.example`. Seed two hosts, a demo admin, six quizzes and three finished games with reports.
+- [ ] Keep `PROMPTS.md` with 10–20 key prompts in order and what each produced. Include REST collection and socket event table.
+- [ ] Submit a 3–5 minute narrated demo covering every P0 flow. Follow the PDF's Deadlocks example from AI draft through edits, a poll, projector + at least three phones, lock/start, scoring and streak, disconnect/rejoin, podium and report/CSV.
+- [ ] Include the 300-player test script and result screenshot with join times, answer latency and error counts. For viva, each owner should be able to trace a route, schema, component and design decision in their lane.
+
+Rubric focus (100 marks): engine 18, scoring/fairness 15, reconnect/scale 12, builder 10, AI 10, UI/UX 10, viva and prompts 10, reports 8, code/deploy/docs 7. Bonus is up to 10.
