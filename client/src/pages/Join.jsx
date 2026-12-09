@@ -17,6 +17,7 @@ export default function Join() {
   const navigate = useNavigate();
   const [nickname, setNickname] = useState('');
   const [error, setError] = useState('');
+  const [suggestions, setSuggestions] = useState([]);
   const [joining, setJoining] = useState(false);
 
   const validPin = /^\d{6}$/.test(pin);
@@ -45,6 +46,7 @@ export default function Join() {
     }
     setJoining(true);
     setError('');
+    setSuggestions([]);
     try {
       const cleanName = nickname.trim();
       const data = await gameService.join(pin, cleanName);
@@ -70,6 +72,7 @@ export default function Join() {
         RATE_LIMITED: 'Too many join requests. Wait a moment and retry.'
       };
       setError(messages[err.code] || err.message);
+      if (err.code === 'NICKNAME_TAKEN') setSuggestions(err.details?.suggestions ?? []);
     } finally {
       setJoining(false);
     }
@@ -122,10 +125,25 @@ export default function Join() {
                   onChange={e => {
                     setNickname(e.target.value);
                     if (error) setError('');
+                    setSuggestions([]);
                   }}
                   error={error}
                   hint={`${nickname.trim().length}/15 characters`}
                 />
+
+                {suggestions.length > 0 && (
+                  <div className="flex flex-wrap gap-2" aria-label="Available nickname suggestions">
+                    {suggestions.map(name => (
+                      <Button key={name} size="sm" variant="secondary" onClick={() => {
+                        setNickname(name);
+                        setError('');
+                        setSuggestions([]);
+                      }}>
+                        {name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
 
                 <Button type="submit" size="lg" loading={joining} className="w-full">
                   {joining ? 'Looking for game…' : 'Enter Arena'}

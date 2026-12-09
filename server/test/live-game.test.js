@@ -20,7 +20,7 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
     async round(...input) { batches.push(input); },
     async finish(...input) { finishes.push(input); }
   }, (room, event, payload) => io.to(room).emit(event, payload), {
-    graceMs: 500, maxPlayers: 300, blockedNames: [], projectorOnly: true
+    graceMs: 500, maxPlayers: 300, blockedNames: ['blocked', '-2'], projectorOnly: true
   });
   bindRealtime(io, games, {
     async verify(token) {
@@ -53,6 +53,12 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   }] }, 'owner');
   const game = games.byId(gameId);
   const first = await game.join('Player One');
+  await assert.rejects(game.join('PLAYER ONE'), error => {
+    assert.equal(error.code, 'NICKNAME_TAKEN');
+    assert.deepEqual(error.details.suggestions, ['PLAYER ONE-3', 'PLAYER ONE-4', 'PLAYER ONE-5']);
+    return true;
+  });
+  await assert.rejects(game.join('Blocked Name'), { code: 'INVALID_NICKNAME' });
   const second = await game.join('Player Two');
   const third = await game.join('Player Three');
   const host = await client();

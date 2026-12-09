@@ -9,6 +9,7 @@ import Join from '../pages/Join.jsx';
 import Login from '../pages/Login.jsx';
 import Register from '../pages/Register.jsx';
 import { AuthContext } from '../contexts/AuthContext.jsx';
+import { gameService } from '../services/gameService.js';
 
 function renderWithProviders(ui, { initialEntries = ['/'] } = {}) {
   const authValue = {
@@ -75,6 +76,26 @@ describe('QuizBlitz Frontend Components & Flows', () => {
     fireEvent.change(nicknameInput, { target: { value: 'A' } });
     fireEvent.click(screen.getByRole('button', { name: /enter arena/i }));
     expect(screen.getByText(/2 to 15 characters/i)).toBeInTheDocument();
+  });
+
+  it('fills the nickname from an available suggestion after a conflict', async () => {
+    const join = vi.spyOn(gameService, 'join').mockRejectedValueOnce({
+      code: 'NICKNAME_TAKEN', details: { suggestions: ['Aarav-2'] }
+    });
+    try {
+      renderWithProviders(
+        <Routes><Route path="/join/:pin" element={<Join />} /></Routes>,
+        { initialEntries: ['/join/482913'] }
+      );
+      const input = screen.getByLabelText('Nickname');
+      fireEvent.change(input, { target: { value: 'Aarav' } });
+      fireEvent.click(screen.getByRole('button', { name: /enter arena/i }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Aarav-2' }));
+      expect(input).toHaveValue('Aarav-2');
+      expect(screen.queryByText(/already taken/i)).not.toBeInTheDocument();
+    } finally {
+      join.mockRestore();
+    }
   });
 
   it('renders Login cleanly in StrictMode without console errors or duplicate DOM IDs', () => {

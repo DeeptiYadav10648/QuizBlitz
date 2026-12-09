@@ -18,7 +18,14 @@ The root build checks and packages server JavaScript into `server/dist`, then bu
 |---|---|
 | Email | `host@quizblitz.test` |
 | Second host | `host2@quizblitz.test` |
+| Admin | `admin@quizblitz.test` |
 | Passwords | Generated at startup and printed in the local demo terminal |
+
+The demo verifies admin login and access to the admin metrics API before printing the credentials. For an evaluator running with a persistent database, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` and verify the account can open the Admin page after sign-in. Demo passwords are generated separately from persistent-server credentials.
+
+The demo uses a small profanity blocklist. Set `BLOCKED_NICKNAMES` in `server/.env` to override it or to configure the persistent server. Entries are comma-separated, case-insensitive substrings. Try joining twice with the same nickname and use one of the suggested alternatives.
+
+Run `npm run lint` to check client and server source, and `npm run format:check` to check shared configuration. CI runs both commands.
 
 For persistent local or hosted MongoDB, copy `server/.env.example` to `server/.env` and set `MONGO_URI`, `MONGO_DB`, and a random `JWT_SECRET`. Set `CLIENT_URL` to the exact public frontend origin. Use `npm start` after building. It serves both packages on the configured `HOST` and `PORT` when `client/dist` is present. A separate frontend deployment can set `VITE_API_URL` and `VITE_SOCKET_URL` before building; leave the client environment unset for single-origin hosting.
 

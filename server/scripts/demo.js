@@ -18,6 +18,8 @@ const origin = 'http://' + address + ':' + port;
 const mongo = await MongoMemoryServer.create();
 const email = 'host@quizblitz.test';
 const password = 'Quiz!9' + randomBytes(18).toString('base64url');
+const adminEmail = 'admin@quizblitz.test';
+const adminPassword = 'Quiz!9' + randomBytes(18).toString('base64url');
 
 async function request(route, body, token) {
   const response = await fetch(origin + '/api/v1' + route, {
@@ -35,7 +37,8 @@ try {
   Object.assign(process.env, {
     PORT: String(port), HOST: address, CLIENT_URL: origin, MONGO_URI: mongo.getUri(),
     MONGO_DB: 'quizblitz_demo', JWT_SECRET: randomBytes(48).toString('base64url'),
-    ADMIN_EMAIL: '', ADMIN_PASSWORD: '',
+    ADMIN_EMAIL: adminEmail, ADMIN_PASSWORD: adminPassword,
+    BLOCKED_NICKNAMES: process.env.BLOCKED_NICKNAMES?.trim() || 'fuck,shit,bitch,asshole',
     ...(process.env.DEMO_LOAD === '1' && { PROJECTOR_ONLY_QUESTIONS: 'false' })
   });
   await import(entry.href);
@@ -48,6 +51,8 @@ try {
       await delay(150);
     }
   }
+  const admin = await request('/auth/login', { email: adminEmail, password: adminPassword });
+  await request('/admin/metrics', null, admin.accessToken);
   const { accessToken } = await request('/auth/register', { name: 'Demo Host', email, password });
   const seededQuiz = await request('/quizzes', {
     title: 'Space Dash', subject: 'Science', visibility: 'PUBLIC',
@@ -127,6 +132,7 @@ try {
   console.log('QuizBlitz demo: ' + origin);
   console.log('Local demo host: ' + email + ' / ' + password);
   console.log('Second demo host: ' + secondEmail + ' / ' + secondPassword);
+  console.log('Local demo admin: ' + adminEmail + ' / ' + adminPassword);
 } catch (error) {
   await mongo.stop();
   console.error(error.message);

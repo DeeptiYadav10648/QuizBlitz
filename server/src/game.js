@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { answerInput, digest, nickname, normalize, publicQuestion, requireCondition, token } from './contracts.js';
+import { ApiError, answerInput, digest, nickname, normalize, publicQuestion, requireCondition, token } from './contracts.js';
 
 import { compensatedResponseMs, grade } from './scoring.js';
 
@@ -165,8 +165,20 @@ class LiveGame {
     const key = normalize(name);
     requireCondition(!this.config.blockedNames.some(word => key.includes(word)), 400, 'INVALID_NICKNAME');
     const owner = this.names.get(key);
-    requireCondition(!owner || owner === except,
-      409, 'NICKNAME_TAKEN');
+    if (owner && owner !== except) {
+      const suggestions = [];
+      for (let i = 2; i <= this.config.maxPlayers + 4 && suggestions.length < 3; i++) {
+        const suffix = '-' + i;
+        const prefix = name.slice(0, 15 - suffix.length).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+        const candidate = prefix + suffix;
+        const candidateKey = normalize(candidate);
+        if (nickname.safeParse(candidate).success && !this.names.has(candidateKey) &&
+          !this.config.blockedNames.some(word => candidateKey.includes(word))) {
+          suggestions.push(candidate);
+        }
+      }
+      throw new ApiError(409, 'NICKNAME_TAKEN', 'That nickname is already taken', { suggestions });
+    }
     return name;
   }
 

@@ -59,12 +59,14 @@ async function createTestApi(t) {
 
 test('quiz CRUD, filtering, revisions, duplicate and library', async t => {
   const api = await createTestApi(t);
-  const body = { title: 'Operating Systems', subject: 'OS', visibility: 'PUBLIC', questions: [question] };
+  const body = { title: 'Operating Systems', subject: 'OS', visibility: 'PUBLIC',
+    questions: [{ ...question, pointsMultiplier: 0 }] };
 
   const created = await api.request('/quizzes', { method: 'POST', body });
   assert.equal(created.status, 201);
   const first = (await created.json()).data;
   assert.equal(first.questionCount, 1);
+  assert.equal(first.questions[0].pointsMultiplier, 0);
   assert.equal(first.revision, 1);
   assert.equal(first.timesPlayed, 0);
   assert.ok(first.createdAt);
@@ -131,10 +133,10 @@ test('quiz routes enforce auth, ownership and validation', async t => {
   assert.equal(invalid.status, 400);
   assert.equal((await invalid.json()).error.code, 'VALIDATION_ERROR');
 
-  const zeroScore = await api.request('/quizzes', { method: 'POST', body: {
-    title: 'Zero score quiz', questions: [{ ...question, pointsMultiplier: 0 }]
+  const invalidMultiplier = await api.request('/quizzes', { method: 'POST', body: {
+    title: 'Invalid multiplier', questions: [{ ...question, pointsMultiplier: 3 }]
   } });
-  assert.equal(zeroScore.status, 400);
+  assert.equal(invalidMultiplier.status, 400);
 });
 
 test('filters own quizzes by visibility, subject and search', async t => {
