@@ -1,4 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import { answerInput, digest, nickname, normalize, publicQuestion, requireCondition, token } from './contracts.js';
 
 export const rooms = {
@@ -6,6 +7,9 @@ export const rooms = {
   host: id => 'host:' + id,
   player: id => 'player:' + id
 };
+
+// An epoch timestamp for the client, backed by a monotonic clock for gameplay.
+export const gameNow = () => Math.floor(performance.timeOrigin + performance.now());
 
 function grade(q, input, responseMs, previousStreak) {
   const keys = q.options.filter(o => o.isCorrect).map(o => o.id);
@@ -28,6 +32,7 @@ export class GameService {
   games = new Map();
   pins = new Map();
   launches = new Map();
+  activeByHost = new Map();
 
   constructor(repository, emit, config) {
     this.repository = repository;
@@ -37,18 +42,36 @@ export class GameService {
 
   launch(quiz, hostId, key) {
     const cacheKey = key && hostId + ':' + key;
-    if (!cacheKey) return this.create(quiz, hostId);
+    if (!cacheKey) return this.reserveLaunch(quiz, hostId);
     const existing = this.launches.get(cacheKey);
     if (existing) {
       requireCondition(existing.quizId === quiz._id, 409, 'IDEMPOTENCY_CONFLICT');
       return existing.operation;
     }
-    const operation = this.create(quiz, hostId);
+    const operation = this.reserveLaunch(quiz, hostId);
     this.launches.set(cacheKey, { quizId: quiz._id, operation });
     operation.catch(() => this.launches.delete(cacheKey));
     const cleanup = setTimeout(() => this.launches.delete(cacheKey), 3600000);
     cleanup.unref();
     return operation;
+  }
+
+  async reserveLaunch(quiz, hostId) {
+    const active = this.activeByHost.get(hostId) ?? 0;
+    requireCondition(active < 5, 409, 'TOO_MANY_ACTIVE_GAMES');
+    this.activeByHost.set(hostId, active + 1);
+    try {
+      return await this.create(quiz, hostId);
+    } catch (error) {
+      this.releaseHostSlot(hostId);
+      throw error;
+    }
+  }
+
+  releaseHostSlot(hostId) {
+    const count = this.activeByHost.get(hostId);
+    if (count > 1) this.activeByHost.set(hostId, count - 1);
+    else this.activeByHost.delete(hostId);
   }
 
   async create(quiz, hostId) {
@@ -57,7 +80,8 @@ export class GameService {
       const record = {
         _id: randomUUID(), hostId, quizId: quiz._id,
         pin: String(randomInt(100000, 1000000)), title: quiz.title,
-        quizSnapshot: quiz.questions, status: 'ACTIVE', active: true, createdAt: new Date()
+        quizSnapshot: quiz.questions, status: 'ACTIVE', active: true, phase: 'LOBBY',
+        currentIndex: -1, lobbyLocked: false, createdAt: new Date()
       };
       try {
         await this.repository.create(record);
@@ -68,6 +92,7 @@ export class GameService {
       const game = new LiveGame(record, this.repository, this.emit, this.config, () => {
         this.games.delete(record._id);
         if (this.pins.get(record.pin) === game) this.pins.delete(record.pin);
+        this.releaseHostSlot(hostId);
       });
       this.games.set(record._id, game);
       this.pins.set(record.pin, game);
@@ -91,6 +116,10 @@ export class GameService {
 
 class LiveGame {
   players = new Map();
+  playersByToken = new Map();
+  names = new Map();
+  waiting = new Set();
+  pendingJoins = new Set();
   rounds = new Map();
   commands = new Map();
   hostSockets = new Set();
@@ -104,6 +133,8 @@ class LiveGame {
   constructor(record, repository, emit, config, onEnd) {
     Object.assign(this, { record, repository, emit, config, onEnd });
     this.id = record._id;
+    this.idleTimer = setTimeout(() => this.expire('LOBBY_TIMEOUT'), 15 * 60 * 1000);
+    this.idleTimer.unref();
   }
 
   game(event, payload) { this.emit(rooms.game(this.id), event, payload); }
@@ -112,7 +143,7 @@ class LiveGame {
 
   async join(rawName) {
     requireCondition(this.phase === 'LOBBY' && !this.locked && !this.finishing, 409, 'LOBBY_LOCKED');
-    requireCondition([...this.players.values()].filter(p => !p.kicked).length < this.config.maxPlayers, 409, 'GAME_FULL');
+    requireCondition(this.players.size < this.config.maxPlayers, 409, 'GAME_FULL');
     const name = this.checkName(rawName);
     const playerToken = token();
     const playerId = randomUUID();
@@ -121,15 +152,23 @@ class LiveGame {
       responseMs: 0, sockets: new Set(), answers: new Map(), joinedAt: Date.now(), pending: true
     };
     this.players.set(playerId, player);
+    this.names.set(normalize(name), playerId);
+    const operation = this.repository.join({
+      _id: playerId, gameId: this.id, nickname: name, nicknameKey: normalize(name),
+      tokenHash: player.tokenHash, score: 0, streak: 0, connected: false, kicked: false,
+      joinedAt: new Date(player.joinedAt)
+    });
+    this.pendingJoins.add(operation);
     try {
-      await this.repository.join({
-        _id: playerId, gameId: this.id, nickname: name, tokenHash: player.tokenHash,
-        score: 0, streak: 0, joinedAt: new Date(player.joinedAt)
-      });
+      await operation;
       player.pending = false;
+      this.playersByToken.set(player.tokenHash, player);
     } catch (error) {
       this.players.delete(playerId);
+      this.names.delete(normalize(name));
       throw error;
+    } finally {
+      this.pendingJoins.delete(operation);
     }
     this.roster();
     return { gameId: this.id, playerId, playerToken };
@@ -139,17 +178,63 @@ class LiveGame {
     const name = nickname.parse(rawName);
     const key = normalize(name);
     requireCondition(!this.config.blockedNames.some(word => key.includes(word)), 400, 'INVALID_NICKNAME');
-    requireCondition(![...this.players.values()].some(p => p.playerId !== except && normalize(p.nickname) === key),
+    const owner = this.names.get(key);
+    requireCondition(!owner || owner === except,
       409, 'NICKNAME_TAKEN');
     return name;
   }
 
   playerForToken(value) {
     const hash = digest(value);
-    const player = [...this.players.values()].find(p => !p.pending && p.tokenHash === hash);
+    const player = this.playersByToken.get(hash);
     requireCondition(player, 401, 'INVALID_TOKEN');
     requireCondition(!player.kicked, 403, 'KICKED');
     return player;
+  }
+
+  rename(player, name) {
+    const next = this.checkName(name, player.playerId);
+    this.names.delete(normalize(player.nickname));
+    this.names.set(normalize(next), player.playerId);
+    player.nickname = next;
+    this.roster();
+  }
+
+  playerConnected(player, socketId) {
+    player.sockets.add(socketId);
+    if (this.phase === 'QUESTION' && !player.answers.has(this.index)) this.waiting.add(player.playerId);
+    this.roster();
+  }
+
+  playerDisconnected(player, socketId) {
+    player.sockets.delete(socketId);
+    if (!player.sockets.size) this.waiting.delete(player.playerId);
+    this.checkEarlyReveal();
+    if (this.phase !== 'ENDED') this.roster();
+  }
+
+  kick(player) {
+    player.kicked = true;
+    this.waiting.delete(player.playerId);
+    this.checkEarlyReveal();
+    this.roster();
+  }
+
+  checkEarlyReveal() {
+    if (this.phase !== 'QUESTION' || this.paused || this.finishing || this.waiting.size ||
+        ![...this.players.values()].some(player => !player.kicked && player.sockets.size)) return;
+    this.reveal();
+  }
+
+  answerCount() {
+    let answered = 0;
+    let total = 0;
+    for (const player of this.players.values()) {
+      if (player.pending || player.kicked) continue;
+      total++;
+      if (player.answers.has(this.index)) answered++;
+    }
+    return { answered, total };
   }
 
   roster() {
@@ -164,12 +249,15 @@ class LiveGame {
   snapshot(player) {
     const state = {
       gameId: this.id, pin: this.record.pin, phase: this.phase, currentIndex: this.index,
-      stateVersion: this.version, paused: this.paused, locked: this.locked, serverTime: Date.now()
+      stateVersion: this.version, paused: this.paused, locked: this.locked, serverTime: gameNow()
     };
     if (this.phase === 'QUESTION') Object.assign(state, {
-      question: this.questionView(), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - Date.now())
+      question: this.questionView(), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - gameNow())
     });
-    if (this.phase === 'REVEAL') state.reveal = this.revealPayload;
+    if (this.phase === 'REVEAL') {
+      state.reveal = this.revealPayload;
+      if (!player) state.question = this.questionView();
+    }
     if (this.phase === 'LEADERBOARD' || this.phase === 'PODIUM') state.top = this.top;
     if (player) {
       const answer = player.answers.get(this.index);
@@ -181,6 +269,7 @@ class LiveGame {
         playerId: p.playerId, nickname: p.nickname, connected: p.sockets.size > 0
       }));
       state.playerCount = state.players.length;
+      state.answerCount = this.answerCount();
     }
     return state;
   }
@@ -188,21 +277,65 @@ class LiveGame {
   setPhase(phase) {
     this.phase = phase;
     this.version++;
+    if (phase !== 'ENDED' && this.repository.phase) {
+      const metadata = { phase, currentIndex: this.index, lobbyLocked: this.locked };
+      if (phase === 'QUESTION' && this.index === 0) metadata.startedAt = new Date(this.releasedAt);
+      this.phaseWrite = Promise.resolve(this.phaseWrite)
+        .then(() => this.repository.phase(this.id, metadata))
+        .catch(error => console.error('Game phase metadata update failed', this.id, error));
+    }
     this.game('game:state', { phase, currentIndex: this.index, stateVersion: this.version, paused: this.paused,
-      locked: this.locked, serverTime: Date.now() });
+      locked: this.locked, serverTime: gameNow() });
+  }
+
+  start() {
+    requireCondition(this.phase === 'LOBBY' && [...this.players.values()].some(p => !p.kicked && p.sockets.size),
+      409, 'INVALID_PHASE');
+    this.locked = true;
+    this.question();
+  }
+
+  advance() {
+    switch (this.phase) {
+      case 'REVEAL':
+        if (this.index === this.record.quizSnapshot.length - 1) this.podium();
+        else this.leaderboard();
+        return;
+      case 'LEADERBOARD':
+        return this.question();
+      case 'PODIUM':
+        return this.finish('COMPLETED');
+      default:
+        requireCondition(false, 409, 'INVALID_PHASE');
+    }
+  }
+
+  skip() {
+    requireCondition(this.phase === 'QUESTION' && !this.paused, 409, 'INVALID_PHASE');
+    this.reveal();
+  }
+
+  lock(locked) {
+    requireCondition(this.phase === 'LOBBY', 409, 'INVALID_PHASE');
+    this.locked = locked;
+    this.setPhase(this.phase);
   }
 
   questionView() {
     return {
       ...publicQuestion(this.record.quizSnapshot[this.index]), index: this.index,
-      total: this.record.quizSnapshot.length, releasedAt: this.releasedAt, deadlineAt: this.deadline
+      total: this.record.quizSnapshot.length, releasedAt: this.releasedAt, deadlineAt: this.deadline,
+      stateVersion: this.version
     };
   }
 
   question() {
     clearTimeout(this.phaseTimer);
+    clearTimeout(this.idleTimer);
     this.index++;
-    this.releasedAt = Date.now();
+    this.waiting = new Set([...this.players.values()]
+      .filter(player => !player.kicked && player.sockets.size).map(player => player.playerId));
+    this.releasedAt = gameNow();
     this.pausedTime = 0;
     this.deadline = this.releasedAt + 1000 * this.record.quizSnapshot[this.index].timeLimitSec;
     this.scheduleReveal();
@@ -211,14 +344,21 @@ class LiveGame {
   }
 
   scheduleReveal() {
-    this.phaseTimer = setTimeout(() => this.reveal(), Math.max(0, this.deadline + this.config.graceMs - Date.now()));
+    this.phaseTimer = setTimeout(() => this.reveal(), Math.max(0, this.deadline + this.config.graceMs - gameNow()));
   }
 
   submit(player, input, receivedAt, rtt) {
     const answer = answerInput.parse(input);
     requireCondition(!player.kicked, 403, 'KICKED');
     requireCondition(answer.questionIndex === this.index, 409, 'STALE_QUESTION');
-    if (player.answers.has(this.index)) return { questionIndex: this.index, accepted: true };
+    const saved = player.answers.get(this.index);
+    if (saved) {
+      const ids = answer.optionIds ?? [];
+      requireCondition(saved.text === answer.text && saved.optionIds.length === ids.length &&
+        new Set(ids).size === ids.length && ids.every(id => saved.optionIds.includes(id)),
+      409, 'ALREADY_ANSWERED');
+      return { questionIndex: this.index, accepted: true };
+    }
     requireCondition(this.phase === 'QUESTION' && !this.paused && !this.finishing &&
       receivedAt <= this.deadline + this.config.graceMs, 409, 'ANSWER_WINDOW_CLOSED');
     const q = this.record.quizSnapshot[this.index];
@@ -230,24 +370,15 @@ class LiveGame {
     const responseMs = Math.round(Math.min(q.timeLimitSec * 1000,
       Math.max(0, receivedAt - this.releasedAt - this.pausedTime - rtt / 2)));
     const result = grade(q, answer, responseMs, player.streak);
-    Object.assign(player, { score: player.score + result.points, streak: result.streak });
-    if (q.type !== 'POLL') player.responseMs += responseMs;
     player.answers.set(this.index, { ...result, responseMs, optionIds: ids, text: answer.text });
+    this.waiting.delete(player.playerId);
     if (!this.countTimer) {
       this.countTimer = setTimeout(() => {
         this.countTimer = undefined;
-        if (this.phase === 'QUESTION') this.host('answer:count', {
-          answered: [...this.players.values()].filter(p => p.answers.has(this.index)).length,
-          total: [...this.players.values()].filter(p => !p.pending && !p.kicked).length
-        });
+        if (this.phase === 'QUESTION') this.host('answer:count', { ...this.answerCount(), questionIndex: this.index });
       }, 500);
     }
-    const connected = [...this.players.values()].filter(p => !p.kicked && p.sockets.size);
-    if (connected.length && connected.every(p => p.answers.has(this.index))) {
-      queueMicrotask(() => {
-        if (this.phase === 'QUESTION' && !this.paused && !this.finishing) this.reveal();
-      });
-    }
+    if (!this.waiting.size) setImmediate(() => this.checkEarlyReveal());
     return { questionIndex: this.index, accepted: true };
   }
 
@@ -274,6 +405,7 @@ class LiveGame {
     const distribution = Object.fromEntries(q.options.map(o => [o.id, 0]));
     for (const p of this.players.values()) {
       const answer = p.answers.get(this.index);
+      if (p.kicked || p.pending) continue;
       if (!answer) {
         if (q.type !== 'POLL' && !p.pending && !p.kicked) {
           p.streak = 0;
@@ -281,6 +413,9 @@ class LiveGame {
         }
         continue;
       }
+      p.score += answer.points;
+      p.streak = answer.streak;
+      if (q.type !== 'POLL') p.responseMs += answer.responseMs;
       for (const id of answer.optionIds) distribution[id]++;
       results.push({ playerId: p.playerId, ...answer });
     }
@@ -291,10 +426,14 @@ class LiveGame {
     this.setPhase('REVEAL');
     this.game('question:reveal', this.revealPayload);
     const ranks = new Map(this.ranking().map(p => [p.playerId, p.rank]));
-    for (const entry of results) {
-      const { playerId, correct, points, streak } = entry;
-      this.personal(this.players.get(playerId), 'answer:result',
-        { questionIndex: this.index, correct, points, streak, rank: ranks.get(playerId) });
+    for (const player of this.players.values()) {
+      if (player.pending || player.kicked || !player.sockets.size) continue;
+      const answer = player.answers.get(this.index);
+      this.personal(player, 'answer:result', {
+        questionIndex: this.index, submitted: Boolean(answer), correct: answer?.correct,
+        points: answer?.points ?? 0, streak: player.streak, rank: ranks.get(player.playerId),
+        totalScore: player.score
+      });
     }
     const round = this.rounds.get(this.index);
     const index = this.index;
@@ -303,7 +442,7 @@ class LiveGame {
       round.write = undefined;
     });
     if (this.index < this.record.quizSnapshot.length - 1 && !this.finishing) {
-      this.revealDeadline = Date.now() + 5000;
+      this.revealDeadline = gameNow() + 5000;
       this.phaseTimer = setTimeout(() => this.leaderboard(), 5000);
     }
   }
@@ -335,19 +474,34 @@ class LiveGame {
     }
   }
 
-  pause() {
+  pause(reason = 'HOST_DISCONNECTED') {
     if (['ENDED', 'PODIUM'].includes(this.phase) || this.paused || this.finishing) return;
     clearTimeout(this.phaseTimer);
-    this.remainingMs = this.phase === 'QUESTION' ? this.deadline - Date.now() :
+    this.remainingMs = this.phase === 'QUESTION' ? this.deadline - gameNow() :
       this.phase === 'REVEAL' && this.index < this.record.quizSnapshot.length - 1
-        ? this.revealDeadline - Date.now() : null;
-    this.pausedAt = Date.now();
+        ? this.revealDeadline - gameNow() : null;
+    this.pausedAt = gameNow();
     this.paused = true;
+    this.pauseReason = reason;
     this.version++;
     this.game('game:paused', { remainingMs: Math.max(0, this.remainingMs), stateVersion: this.version });
-    this.hostTimeout = setTimeout(() => this.finish('HOST_TIMEOUT').catch(error => {
-      console.error('Host-timeout finalization failed', error);
-    }), 60000);
+    if (reason === 'HOST_DISCONNECTED') this.scheduleHostTimeout();
+  }
+
+  scheduleHostTimeout() {
+    clearTimeout(this.hostTimeout);
+    this.hostTimeout = setTimeout(() => this.expire('HOST_TIMEOUT'), 60000);
+    this.hostTimeout.unref();
+  }
+
+  expire(reason) {
+    this.finish(reason).catch(error => {
+      console.error('Game finalization failed', this.id, error);
+      if (this.phase !== 'ENDED') {
+        this.hostTimeout = setTimeout(() => this.expire(reason), 15000);
+        this.hostTimeout.unref();
+      }
+    });
   }
 
   resume() {
@@ -356,28 +510,32 @@ class LiveGame {
     this.paused = false;
     this.version++;
     if (this.phase === 'QUESTION') {
-      this.pausedTime += Date.now() - this.pausedAt;
-      this.deadline = Date.now() + this.remainingMs;
+      this.pausedTime += gameNow() - this.pausedAt;
+      this.deadline = gameNow() + this.remainingMs;
       this.scheduleReveal();
     }
     if (this.phase === 'REVEAL' && this.remainingMs !== null) {
-      this.revealDeadline = Date.now() + this.remainingMs;
+      this.revealDeadline = gameNow() + this.remainingMs;
       this.phaseTimer = setTimeout(() => this.leaderboard(), Math.max(0, this.remainingMs));
     }
     this.game('game:resumed', {
       deadlineAt: this.phase === 'QUESTION' ? this.deadline : undefined, stateVersion: this.version
     });
+    this.checkEarlyReveal();
   }
 
   async finish(reason = 'HOST_ENDED') {
     requireCondition(!this.finishing && this.phase !== 'ENDED', 409, 'INVALID_PHASE');
     this.finishing = true;
     clearTimeout(this.hostTimeout);
+    clearTimeout(this.idleTimer);
     clearTimeout(this.phaseTimer);
     clearTimeout(this.rosterTimer);
     if (this.phase === 'QUESTION') this.reveal();
     if (this.phase !== 'PODIUM') this.podium();
     try {
+      await Promise.allSettled(this.pendingJoins);
+      await this.phaseWrite;
       await Promise.all([...this.rounds].map(async ([index, round]) => {
         await round.write;
         if (!round.write) await this.repository.round(this.id, index, round.results, round.distribution);
