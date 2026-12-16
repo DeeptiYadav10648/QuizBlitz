@@ -13,7 +13,7 @@ const commandInput = z.object({
 const errorCode = error => error instanceof ApiError ? error.code :
   error instanceof z.ZodError ? 'VALIDATION_ERROR' : 'SERVER_ERROR';
 
-export function bindRealtime(io, games, auth) {
+export function bindRealtime(io, games, auth, { logging = false, logger = console } = {}) {
   io.on('connection', socket => {
     const limited = new Map();
     const samples = [];
@@ -47,7 +47,7 @@ export function bindRealtime(io, games, auth) {
           else if (event === 'answer:submit') socket.emit('answer:ack', result);
         } catch (error) {
           const code = errorCode(error);
-          if (code === 'SERVER_ERROR') console.error(error);
+          if (code === 'SERVER_ERROR') logger.error(error);
           if (typeof ack === 'function') ack({ success: false, error: { code } });
           else if (event === 'answer:submit') socket.emit('answer:ack', { accepted: false,
             questionIndex: Number.isInteger(input?.questionIndex) ? input.questionIndex : undefined, code });
@@ -81,6 +81,7 @@ export function bindRealtime(io, games, auth) {
       game.hostSockets.add(socket.id);
       await socket.join([rooms.game(gameId), rooms.host(gameId)]);
       if (game.paused && game.pauseReason === 'HOST_DISCONNECTED' && !game.finishing) game.resume();
+      if (logging) logger.info(`[WS] Host authenticated game=${gameId}`);
       return game.snapshot();
     }));
 
@@ -159,6 +160,9 @@ export function bindRealtime(io, games, auth) {
         requireCondition(!game.paused || ['resume', 'end', 'kick', 'rename'].includes(name), 409, 'INVALID_PHASE');
         requireCondition(data.expectedStateVersion === undefined || data.expectedStateVersion === game.version, 409, 'STALE_STATE');
         const operation = command(game, data);
+        if (logging && ['start', 'end', 'projector-mode', 'lock-lobby'].includes(name)) {
+          logger.info(`[WS] Host command ${name} game=${game.id} phase=${game.phase}`);
+        }
         const outcome = Promise.resolve(operation).then(() => ({ stateVersion: game.version }));
         if (data.requestId) {
           if (game.commands.size >= 256) game.commands.delete(game.commands.keys().next().value);
@@ -175,6 +179,7 @@ export function bindRealtime(io, games, auth) {
       if (player) game.playerDisconnected(player, socket.id);
       if (jwt) {
         game.hostSockets.delete(socket.id);
+        if (logging) logger.info(`[WS] Host disconnected game=${game.id}`);
         if (!game.hostSockets.size) {
           if (game.paused) {
             game.pauseReason = 'HOST_DISCONNECTED';

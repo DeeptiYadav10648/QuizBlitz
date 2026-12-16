@@ -37,7 +37,8 @@ const env = z.object({
   MAX_PLAYERS_PER_GAME: z.coerce.number().int().min(1).max(300).default(300),
   PROJECTOR_ONLY_QUESTIONS: z.enum(['true', 'false']).default('true'),
   BLOCKED_NICKNAMES: z.string().default(''),
-  TRUST_PROXY: z.enum(['true', 'false']).optional()
+  TRUST_PROXY: z.enum(['true', 'false']).optional(),
+  LOG_REQUESTS: z.enum(['true', 'false']).default('true')
 }).safeParse({
   ...process.env,
   ...(resolvedClientUrl ? { CLIENT_URL: resolvedClientUrl } : {})
@@ -49,27 +50,35 @@ try {
   await mongo.connect();
   const db = mongo.db(settings.MONGO_DB);
   await initializeStorage(db);
+  console.info(`[BOOT] MongoDB connected (db=${settings.MONGO_DB})`);
+  const trustProxy = settings.TRUST_PROXY ? settings.TRUST_PROXY === 'true' : behindCloudProxy;
+  const clientOrigin = new URL(settings.CLIENT_URL).origin;
   const { server, io, auth, drain } = createApplication(db, {
     staticDir: settings.STATIC_DIR ? resolve(settings.STATIC_DIR) :
       fileURLToPath(new URL('../../client/dist/', import.meta.url)),
     socketMaxPayload: settings.SOCKET_MAX_PAYLOAD_BYTES,
-    clientOrigin: new URL(settings.CLIENT_URL).origin,
+    clientOrigin,
     jwtSecret: settings.JWT_SECRET,
     graceMs: settings.ANSWER_GRACE_MS,
     maxPlayers: settings.MAX_PLAYERS_PER_GAME,
     projectorOnly: settings.PROJECTOR_ONLY_QUESTIONS === 'true',
     blockedNames: settings.BLOCKED_NICKNAMES.split(',').map(name => name.trim().toLowerCase()).filter(Boolean),
     sharedRateLimits: true,
-    trustProxy: settings.TRUST_PROXY ? settings.TRUST_PROXY === 'true' : behindCloudProxy,
+    trustProxy,
+    requestLogging: settings.LOG_REQUESTS === 'true',
+    realtimeLogging: settings.LOG_REQUESTS === 'true',
     aiBaseUrl: settings.AI_BASE_URL.replace(/\/+$/, ''),
     aiKey: settings.AI_API_KEY,
     aiModel: settings.AI_MODEL,
     aiFallbackModel: settings.AI_FALLBACK_MODEL,
     mediaConfigured: Boolean(settings.CLOUDINARY_URL)
   });
-  await auth.bootstrap(settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD);
+  const adminBootstrap = await auth.bootstrap(settings.ADMIN_EMAIL, settings.ADMIN_PASSWORD);
+  console.info(`[BOOT] Admin bootstrap: ${adminBootstrap}`);
+  console.info(`[BOOT] Config: origin=${clientOrigin} trustProxy=${trustProxy} projectorOnly=${settings.PROJECTOR_ONLY_QUESTIONS} ai=${settings.AI_API_KEY ? 'configured' : 'missing'} cloudinary=${settings.CLOUDINARY_URL ? 'configured' : 'missing'}`);
   server.listen(settings.PORT, settings.HOST, () => console.info('QuizBlitz backend listening on port', settings.PORT));
   const stop = async () => {
+    console.info('[SHUTDOWN] Draining QuizBlitz backend');
     drain();
     await io.close();
     await mongo.close();

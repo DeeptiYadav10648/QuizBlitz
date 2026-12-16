@@ -69,3 +69,32 @@ test('normalizes trailing slash in clientOrigin and supports trustProxy behind r
     assert.equal(res.status, 400);
   }
 });
+
+test('requestLogging records API traffic safely without query strings or healthy probe noise', async t => {
+  const logs = [];
+  const logger = {
+    info: msg => logs.push(['info', msg]),
+    warn: msg => logs.push(['warn', msg]),
+    error: msg => logs.push(['error', msg])
+  };
+  const db = { collection: () => ({}), async command() {} };
+  const { io, server } = createApplication(db, {
+    clientOrigin: 'http://localhost:5173',
+    jwtSecret: 'local-test-signing-secret-0123456789',
+    requestLogging: true,
+    logger
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => io.close());
+  const base = 'http://127.0.0.1:' + server.address().port + '/api/v1';
+
+  assert.equal((await fetch(base + '/health/ready')).status, 200);
+  assert.equal((await fetch(base + '/quizzes?token=secretValue')).status, 401);
+  assert.equal((await fetch(base + '/missing')).status, 404);
+
+  assert.equal(logs.length, 2);
+  assert.equal(logs[0][0], 'warn');
+  assert.match(logs[0][1], /^\[HTTP\] GET \/api\/v1\/quizzes 401 \d+\.\dms$/);
+  assert.ok(!logs[0][1].includes('secretValue'));
+  assert.match(logs[1][1], /^\[HTTP\] GET \/api\/v1\/missing 404 \d+\.\dms$/);
+});

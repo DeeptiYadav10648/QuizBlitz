@@ -62,15 +62,16 @@ export function createAuth(db, secret) {
     logout: sessionId => sessions.deleteOne({ _id: sessionId }),
     revokeUser: userId => sessions.deleteMany({ userId }),
     async bootstrap(adminEmail, adminPassword) {
-      if (!adminEmail && !adminPassword) return;
+      if (!adminEmail && !adminPassword) return 'skipped';
       const data = credentials.parse({ email: adminEmail, password: adminPassword });
       const existing = await users.findOne({ email: data.email });
       if (existing) {
         requireCondition(existing.role === 'ADMIN', 409, 'ADMIN_EMAIL_IN_USE');
-        return;
+        return 'existing';
       }
       await users.insertOne({ _id: randomUUID(), email: data.email, name: 'QuizBlitz Admin',
         passwordHash: await bcrypt.hash(data.password, 12), isActive: true, role: 'ADMIN', createdAt: new Date() });
+      return 'created';
     }
   };
 }
