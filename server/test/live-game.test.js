@@ -167,3 +167,97 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   assert.equal(finishes.length, 1);
   assert.equal(games.games.size, 0);
 });
+
+test('host can control projectorOnly at launch and toggle in LOBBY', { timeout: 15000 }, async t => {
+  const server = createServer();
+  const io = new Server(server);
+  const games = new GameService({
+    async create() {},
+    async join() {},
+    async phase() {},
+    async round() {},
+    async finish() {}
+  }, (room, event, payload) => io.to(room).emit(event, payload), {
+    graceMs: 500, maxPlayers: 300, blockedNames: [], projectorOnly: true
+  });
+  bindRealtime(io, games, {
+    async verify(token) {
+      assert.equal(token, 'demo-jwt');
+      return { _id: 'owner', role: 'HOST', sessionId: 'session' };
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const clients = [];
+  t.after(async () => {
+    for (const socket of clients) socket.disconnect();
+    for (const game of games.games.values()) {
+      for (const timer of ['phaseTimer', 'hostTimeout', 'rosterTimer', 'countTimer', 'idleTimer']) clearTimeout(game[timer]);
+    }
+    await io.close();
+  });
+  async function client() {
+    const socket = connect('http://127.0.0.1:' + server.address().port, { transports: ['websocket'] });
+    clients.push(socket);
+    await new Promise((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('connect_error', reject);
+    });
+    return socket;
+  }
+  const command = (socket, event, input = {}) =>
+    socket.timeout(5000).emitWithAck(event, input);
+
+  const quiz = {
+    _id: 'quiz-p',
+    title: 'Mode Test',
+    questions: [{
+      type: 'MCQ',
+      text: '2 + 2?',
+      options: [{ id: 'a', text: '4', isCorrect: true }, { id: 'b', text: '3', isCorrect: false }],
+      acceptedAnswers: [],
+      timeLimitSec: 20,
+      pointsMultiplier: 1
+    }]
+  };
+
+  await assert.rejects(async () => {
+    await games.launch(quiz, 'owner', 'k1', { projectorOnly: false });
+    await games.launch(quiz, 'owner', 'k1', { projectorOnly: true });
+  }, { code: 'IDEMPOTENCY_CONFLICT' });
+
+  const { gameId, pin } = await games.launch(quiz, 'owner', 'k2', { projectorOnly: false });
+  const game = games.byId(gameId);
+  const { playerToken } = await game.join('Student A');
+  const host = await client();
+  const player = await client();
+
+  const hostSnap = await command(host, 'host:authenticate', { gameId, token: 'demo-jwt' });
+  assert.equal(hostSnap.data.projectorOnly, false);
+  const playerSnap = await command(player, 'player:connect', { pin, playerToken });
+  assert.equal(playerSnap.data.projectorOnly, false);
+
+  const toggledOn = new Promise(resolve => player.once('game:state', resolve));
+  assert.equal((await command(host, 'host:projector-mode', { projectorOnly: true })).success, true);
+  assert.equal((await toggledOn).projectorOnly, true);
+
+  await delay(110);
+  const toggledOff = new Promise(resolve => player.once('game:state', resolve));
+  assert.equal((await command(host, 'host:projector-mode', { projectorOnly: false })).success, true);
+  assert.equal((await toggledOff).projectorOnly, false);
+
+  await delay(110);
+  const playerQuestion = new Promise(resolve => player.once('question:show', resolve));
+  assert.equal((await command(host, 'host:start')).success, true);
+  const q = await playerQuestion;
+  assert.equal(q.text, '2 + 2?');
+  assert.equal(q.options[0].text, '4');
+  assert.equal(q.projectorOnly, undefined);
+
+  await delay(110);
+  assert.equal((await command(host, 'host:projector-mode', { projectorOnly: true })).error.code, 'INVALID_PHASE');
+
+  const result = new Promise(resolve => player.once('answer:result', resolve));
+  const ack = await command(player, 'answer:submit', { questionIndex: 0, optionIds: ['a'] });
+  assert.equal(ack.data.accepted, true);
+  assert.equal((await result).correct, true);
+});
