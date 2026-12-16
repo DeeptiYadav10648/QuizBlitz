@@ -223,10 +223,16 @@ export function uploadImage(file, configured) {
     const stream = cloudinary.uploader.upload_stream({
       folder: 'quizblitz', resource_type: 'image', allowed_formats: ['jpeg', 'jpg', 'png', 'webp'], timeout: 20000
     }, (error, result) => {
-      if (error) return reject(new ApiError(502, 'MEDIA_UPLOAD_FAILED'));
+      if (error) {
+        console.error('[MEDIA] Cloudinary upload failed:', error.http_code ?? 'ERR', error.message ?? 'Unknown error');
+        return reject(new ApiError(502, 'MEDIA_UPLOAD_FAILED'));
+      }
       resolve({ url: result.secure_url, assetId: result.asset_id });
     });
-    stream.on('error', () => reject(new ApiError(502, 'MEDIA_UPLOAD_FAILED')));
+    stream.on('error', error => {
+      console.error('[MEDIA] Cloudinary stream failed:', error?.message ?? 'Unknown error');
+      reject(new ApiError(502, 'MEDIA_UPLOAD_FAILED'));
+    });
     stream.end(file.buffer);
   });
 }
