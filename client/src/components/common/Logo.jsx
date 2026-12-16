@@ -11,12 +11,12 @@ export default function Logo({ to = '/', size = 'md' }) {
   return (
     <Link to={to} className="inline-flex items-center gap-2.5 group">
       <span
-        className={`flex items-center justify-center bg-gradient-to-br from-violet-500 via-purple-600 to-fuchsia-500 shadow-glow transition-transform group-hover:scale-105 ${sizes.box}`}
+        className={`logo-mark flex items-center justify-center border border-[#a5a3fa] bg-[#4d4ced] transition-transform motion-safe:group-hover:-rotate-6 ${sizes.box}`}
       >
-        <Zap className={`${sizes.icon} fill-white text-white`} />
+        <Zap className={`${sizes.icon} fill-[#dbfb79] text-[#dbfb79]`} aria-hidden="true" />
       </span>
       <span className={`font-display font-bold tracking-tight text-white ${sizes.text}`}>
-        Quiz<span className="text-violet-300">Blitz</span>
+        Quiz<span className="logo-accent text-[#dbfb79]">Blitz</span>
       </span>
     </Link>
   );

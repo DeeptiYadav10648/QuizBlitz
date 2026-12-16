@@ -5,8 +5,8 @@ export const gameService = {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
     return unwrap(await api.post('/games', { quizId }, { headers }));
   },
-  async join(pin, nickname) {
-    return unwrap(await api.post(`/games/${pin}/join`, { nickname }));
+  async join(pin, nickname, avatar) {
+    return unwrap(await api.post(`/games/${pin}/join`, { nickname, avatar }));
   },
   async list(params = {}) {
     return unwrap(await api.get('/games', { params }));

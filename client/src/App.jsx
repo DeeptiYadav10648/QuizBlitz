@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './contexts/AuthContext.jsx';
 import ProtectedRoute from './components/common/ProtectedRoute.jsx';
@@ -11,6 +11,7 @@ import Library from './pages/Library.jsx';
 import Admin from './pages/Admin.jsx';
 import NotFound from './pages/NotFound.jsx';
 import Spinner from './components/common/Spinner.jsx';
+import ArcadeBackdrop from './components/common/ArcadeBackdrop.jsx';
 
 const QuizBuilder = lazy(() => import('./pages/host/QuizBuilder.jsx'));
 const Report = lazy(() => import('./pages/host/Report.jsx'));
@@ -27,15 +28,16 @@ export default function App() {
           position="top-right"
           toastOptions={{
             style: {
-              background: '#191046',
+              background: '#242538',
               color: '#fff',
-              border: '1px solid rgba(167, 139, 250, 0.35)'
+              border: '1px solid #636890'
             }
           }}
         />
         <Suspense fallback={<div className="grid min-h-screen place-items-center"><Spinner label="Loading page…" /></div>}>
         <Routes>
           <Route path="/" element={<Landing />} />
+          <Route element={<div className="paper-workspace arcade-background-root"><ArcadeBackdrop /><Outlet /></div>}>
           <Route path="/join/:pin" element={<Join />} />
           <Route path="/play" element={<Play />} />
           <Route path="/login" element={<Login />} />
@@ -108,6 +110,7 @@ export default function App() {
           />
 
           <Route path="*" element={<NotFound />} />
+          </Route>
         </Routes>
         </Suspense>
       </BrowserRouter>

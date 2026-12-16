@@ -1,45 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowRight,
-  BarChart2,
-  Eye,
-  EyeOff,
-  Lock,
-  Mail,
-  Rocket,
-  Trophy,
-  User,
-  UserPlus,
-  Users
-} from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, Lock, Mail, User, UserPlus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../hooks/useAuth.js';
-import {
-  AuthCardShell,
-  AuthPageShell,
-  AuthSocialSection,
-  HeroSpark
-} from '../components/auth/AuthChrome.jsx';
-import registerHeroImg from '../assets/auth-register-hero.png';
-
-const FEATURES = [
-  {
-    label: 'Host Live Quizzes',
-    icon: Rocket,
-    bg: 'from-[#8B5CF6] to-[#5B21B6]'
-  },
-  {
-    label: 'Track Progress',
-    icon: Trophy,
-    bg: 'from-[#FBBF24] to-[#D97706]'
-  },
-  {
-    label: 'Get Detailed Reports',
-    icon: BarChart2,
-    bg: 'from-[#6366F1] to-[#4F46E5]'
-  }
-];
+import { AuthCardShell, AuthPageShell, AuthSwitchLink } from '../components/auth/AuthChrome.jsx';
 
 export default function Register() {
   const { register } = useAuth();
@@ -102,111 +66,26 @@ export default function Register() {
           : err.code === 'RATE_LIMITED'
             ? 'Too many signup attempts. Please try again later (limit: 3 per hour).'
             : err.message;
-      toast.error(msg);
       setErrors({ form: msg });
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleOAuthInfo = provider => {
-    toast(
-      `${provider} OAuth is not enabled on this server — please register with your email & password.`
-    );
-  };
-
   return (
-    <AuthPageShell
-      showDotMatrix
-      showLoginHeaderButton
-      footerRightItem={
-        <span className="inline-flex items-center gap-2">
-          <Users className="h-4 w-4 text-violet-300" /> Join 300+ Players
-        </span>
-      }
-    >
-      {/* Left Hero Column */}
-      <div className="flex flex-col items-center text-center lg:col-span-6 lg:items-start lg:text-left">
-        <div className="relative space-y-1 lg:-rotate-2 lg:origin-left">
-          <h1 className="font-display text-[2.6rem] font-extrabold italic leading-[0.98] tracking-tight text-white sm:text-[3.2rem] lg:text-[3.5rem]">
-            <span className="relative inline-block">
-              Create Your
-              <HeroSpark className="pointer-events-none absolute -right-10 -top-2 hidden h-8 w-9 sm:block" />
-            </span>
-            <span className="-mt-0.5 block pl-0 sm:pl-20 lg:pl-28">
-              <span className="inline-block pr-2.5 bg-gradient-to-r from-[#C084FC] via-[#A855F7] to-[#7C3AED] bg-clip-text text-transparent">
-                Account
-              </span>
-            </span>
-          </h1>
-          <p className="pl-0 pt-0.5 text-sm font-medium italic text-slate-100 sm:pl-12 sm:text-base lg:pl-16">
-            Join the Quiz Revolution!
-          </p>
-          <svg
-            viewBox="0 0 210 14"
-            className="mx-auto h-2.5 w-48 lg:mx-0 lg:ml-36 drop-shadow-[0_0_12px_rgba(168,85,247,0.85)]"
-            aria-hidden="true"
-          >
-            <path
-              d="M4 9 C64 3, 148 3, 204 8"
-              fill="none"
-              stroke="#9333EA"
-              strokeWidth="3.8"
-              strokeLinecap="round"
-            />
-          </svg>
-        </div>
-
-        {/* 3 Feature Pills + Large Overlapping 3D Character */}
-        <div className="relative mt-2 flex w-full flex-col items-center sm:flex-row sm:items-start">
-          <div className="relative z-20 flex flex-col gap-3 shrink-0 pt-2">
-            {FEATURES.map(feat => {
-              const Icon = feat.icon;
-              return (
-                <div key={feat.label} className="flex items-center gap-3">
-                  <span
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br ${feat.bg} shadow-[0_0_18px_rgba(124,58,237,0.55)] ring-1 ring-white/20`}
-                  >
-                    <Icon className="h-4 w-4 text-white" />
-                  </span>
-                  <span className="text-sm font-semibold text-white whitespace-nowrap">
-                    {feat.label}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="relative z-10 w-full max-w-[465px] sm:-ml-10 sm:-mt-2">
-            <div className="pointer-events-none absolute inset-4 rounded-full bg-violet-600/30 blur-3xl" />
-            <img
-              src={registerHeroImg}
-              alt="QuizBlitz host giving thumbs up at laptop"
-              className="relative z-10 w-full h-auto select-none object-contain drop-shadow-[0_18px_36px_rgba(6,4,22,0.85)]"
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* Right Column — Bright Cyan-Violet Neon Rim Register Card */}
-      <AuthCardShell
-        maxWidthClass="max-w-[490px]"
-        paddingClass="p-5 sm:px-7 sm:py-5"
-        headerSpacingClass="mb-4 space-y-0.5"
-        title="Register Now"
-        subtitle="Start your learning journey today"
-      >
+    <AuthPageShell title="Take the host mic." description="Create a host account to build quizzes and run your first live game.">
+      <AuthCardShell title="Create your account">
         <form onSubmit={handleSubmit} className="space-y-2.5" noValidate>
           {errors.form && (
-            <div className="rounded-xl border border-rose-500/45 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200">
+            <div role="alert" className="rounded-xl border border-rose-500/45 bg-rose-500/15 px-3.5 py-2 text-xs font-semibold text-rose-200">
               {errors.form}
             </div>
           )}
 
-          {/* Full Name */}
           <div className="space-y-1">
+            <label htmlFor="name" className="auth-field-label">Full name</label>
             <div
-              className={`flex items-center gap-3 rounded-full border bg-[#0A0724]/90 px-3.5 py-2 transition focus-within:ring-2 ${
+              className={`flex items-center gap-3 rounded-xl border bg-[#181925] px-3.5 py-2 transition focus-within:ring-2 ${
                 errors.name
                   ? 'border-rose-500 focus-within:ring-rose-500/35'
                   : 'border-indigo-400/35 focus-within:border-violet-400 focus-within:ring-violet-500/30'
@@ -233,10 +112,10 @@ export default function Register() {
             {errors.name && <p className="px-3 text-xs text-rose-400">{errors.name}</p>}
           </div>
 
-          {/* Email Address */}
           <div className="space-y-1">
+            <label htmlFor="email" className="auth-field-label">Email address</label>
             <div
-              className={`flex items-center gap-3 rounded-full border bg-[#0A0724]/90 px-3.5 py-2 transition focus-within:ring-2 ${
+              className={`flex items-center gap-3 rounded-xl border bg-[#181925] px-3.5 py-2 transition focus-within:ring-2 ${
                 errors.email
                   ? 'border-rose-500 focus-within:ring-rose-500/35'
                   : 'border-indigo-400/35 focus-within:border-violet-400 focus-within:ring-violet-500/30'
@@ -256,17 +135,14 @@ export default function Register() {
                 onChange={e => setEmail(e.target.value)}
                 className="min-w-0 flex-1 bg-transparent text-sm text-white placeholder-slate-400 outline-none"
               />
-              <span className="hidden shrink-0 text-[11px] text-slate-400 sm:inline">
-                We&apos;ll never share your email
-              </span>
             </div>
             {errors.email && <p className="px-3 text-xs text-rose-400">{errors.email}</p>}
           </div>
 
-          {/* Password */}
           <div className="space-y-0.5">
+            <label htmlFor="password" className="auth-field-label">Password</label>
             <div
-              className={`flex items-center gap-3 rounded-full border bg-[#0A0724]/90 px-3.5 py-2 transition focus-within:ring-2 ${
+              className={`flex items-center gap-3 rounded-xl border bg-[#181925] px-3.5 py-2 transition focus-within:ring-2 ${
                 errors.password
                   ? 'border-rose-500 focus-within:ring-rose-500/35'
                   : 'border-indigo-400/35 focus-within:border-violet-400 focus-within:ring-violet-500/30'
@@ -307,10 +183,10 @@ export default function Register() {
             </div>
           </div>
 
-          {/* Confirm Password */}
           <div className="space-y-1">
+            <label htmlFor="confirmPassword" className="auth-field-label">Confirm password</label>
             <div
-              className={`flex items-center gap-3 rounded-full border bg-[#0A0724]/90 px-3.5 py-2 transition focus-within:ring-2 ${
+              className={`flex items-center gap-3 rounded-xl border bg-[#181925] px-3.5 py-2 transition focus-within:ring-2 ${
                 errors.confirmPassword
                   ? 'border-rose-500 focus-within:ring-rose-500/35'
                   : 'border-indigo-400/35 focus-within:border-violet-400 focus-within:ring-violet-500/30'
@@ -344,11 +220,10 @@ export default function Register() {
             )}
           </div>
 
-          {/* Create Account Pill CTA */}
           <button
             type="submit"
             disabled={submitting}
-            className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#A855F7] via-[#7C3AED] to-[#6366F1] py-3 text-base font-bold text-white shadow-[0_8px_28px_rgba(124,58,237,0.6)] transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
+            className="mt-1 inline-flex w-full items-center justify-center gap-2 arena-btn-primary rounded-xl py-3 text-base font-bold text-white transition hover:brightness-110 active:scale-[0.99] disabled:opacity-60"
           >
             {submitting ? (
               <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
@@ -359,10 +234,7 @@ export default function Register() {
           </button>
         </form>
 
-        <AuthSocialSection
-          onOAuthInfo={handleOAuthInfo}
-          dividerSpacingClass="my-3.5"
-          footerSpacingClass="mt-3.5"
+        <AuthSwitchLink
           promptText="Already have an account?"
           linkTo="/login"
           linkLabel="Login"

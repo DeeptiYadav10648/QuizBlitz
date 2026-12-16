@@ -22,7 +22,7 @@ export default function Navbar() {
     }`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-white/10 bg-[#09061E]/80 backdrop-blur-xl">
+    <header className="arena-navbar sticky top-0 z-40 border-b border-white/10">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
         <Logo to={isAuthenticated ? (user?.role === 'ADMIN' ? '/admin' : '/host/quizzes') : '/'} />
 
@@ -40,6 +40,7 @@ export default function Navbar() {
                 <button
                   type="button"
                   onClick={() => setExploreOpen(prev => !prev)}
+                  aria-expanded={exploreOpen}
                   className="inline-flex items-center gap-1 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-300 transition hover:bg-white/10 hover:text-white"
                 >
                   Explore <ChevronDown className="h-4 w-4" />
@@ -47,7 +48,6 @@ export default function Navbar() {
                 {exploreOpen && (
                   <div
                     className="arena-glass absolute left-0 mt-2 w-56 rounded-2xl p-2 shadow-2xl"
-                    onMouseLeave={() => setExploreOpen(false)}
                   >
                     <Link
                       to="/login"
@@ -101,15 +101,11 @@ export default function Navbar() {
         <div className="hidden items-center gap-3 md:flex">
           {!isAuthenticated ? (
             <>
-              <Link to="/login">
-                <Button variant="secondary" size="sm" className="rounded-full px-5">
-                  Log in
-                </Button>
+              <Link to="/login" className="rounded-xl border border-white/20 px-4 py-2 text-sm font-semibold hover:bg-white/10">
+                Log in
               </Link>
-              <Link to="/register">
-                <Button variant="primary" size="sm" className="rounded-full px-5">
-                  Create account
-                </Button>
+              <Link to="/register" className="arena-btn-primary rounded-xl px-4 py-2 text-sm font-semibold">
+                Create account
               </Link>
             </>
           ) : (
@@ -131,13 +127,15 @@ export default function Navbar() {
           onClick={() => setMenuOpen(prev => !prev)}
           className="rounded-xl p-2 text-slate-200 hover:bg-white/10 md:hidden"
           aria-label="Toggle navigation"
+          aria-expanded={menuOpen}
+          aria-controls="mobile-navigation"
         >
           {menuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
       </div>
 
       {menuOpen && (
-        <div className="space-y-2 border-t border-white/10 bg-[#0D0828] px-4 py-4 md:hidden">
+        <nav id="mobile-navigation" className="space-y-2 border-t border-white/10 bg-[#202031] px-4 py-4 md:hidden">
           {!isAuthenticated ? (
             <>
               <a
@@ -210,7 +208,7 @@ export default function Navbar() {
               </button>
             </>
           )}
-        </div>
+        </nav>
       )}
     </header>
   );

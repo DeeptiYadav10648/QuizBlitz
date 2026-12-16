@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Check, FileText, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react';
+import { Check, FileText, RefreshCw, Trash2, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quizService } from '../../services/quizService.js';
 import Button from '../common/Button.jsx';
 import Badge from '../common/Badge.jsx';
+import Modal from '../common/Modal.jsx';
 
 const ALL_TYPES = ['MCQ', 'TRUE_FALSE', 'MULTI', 'TYPE_ANSWER', 'POLL'];
 
@@ -162,26 +163,8 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm" onClick={onClose}>
-      <div
-        className="arena-glass flex h-full w-full max-w-xl flex-col overflow-hidden border-l border-violet-400/30 p-6"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-white/10 pb-4">
-          <div className="flex items-center gap-2">
-            <Sparkles className="h-5 w-5 text-violet-300" />
-            <h2 className="font-display text-xl font-bold text-white">AI Question Generator</h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto py-5 space-y-5 pr-1">
+    <Modal open={open} onClose={onClose} title="AI Question Generator" drawer>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto border-t border-white/10 py-5 pr-1">
           <Button size="sm" variant="secondary" loading={historyBusy} onClick={showHistory}>
             Recent AI jobs
           </Button>
@@ -388,7 +371,6 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

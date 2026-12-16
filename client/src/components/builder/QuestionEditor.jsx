@@ -6,7 +6,7 @@ import { getAnswerTheme } from '../../utils/colors.js';
 import Card from '../common/Card.jsx';
 import Button from '../common/Button.jsx';
 
-export default function QuestionEditor({ question, onChange, validationError }) {
+export default function QuestionEditor({ question, questionNumber, onChange, validationError }) {
   const [uploadingImage, setUploadingImage] = useState(false);
 
   if (!question) {
@@ -86,22 +86,27 @@ export default function QuestionEditor({ question, onChange, validationError }) 
   };
 
   return (
-    <Card className="space-y-5 p-6">
+    <Card className="builder-editor space-y-5 p-4 sm:p-5">
+      <div className="builder-editor-heading">
+        <h2 className="builder-panel-heading">{questionNumber ? `Question ${questionNumber}` : 'Question'}</h2>
+        <span>{question.timeLimitSec}s</span>
+      </div>
       {validationError && (
-        <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200">
+        <div role="alert" className="builder-validation">
           {validationError}
         </div>
       )}
 
       {/* Question text */}
       <div className="space-y-1.5">
-        <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+        <label htmlFor="builder-prompt" className="builder-field-title">
           Question Prompt
         </label>
         <textarea
+          id="builder-prompt"
           rows={3}
           maxLength={500}
-          placeholder="Ask something crisp and classroom-friendly..."
+          placeholder="What should players answer?"
           value={question.text}
           onChange={e => onChange({ ...question, text: e.target.value })}
           className="w-full rounded-2xl border border-violet-400/25 bg-[#0F0A2D]/90 p-3.5 text-base font-semibold text-white placeholder-slate-400 outline-none focus:border-violet-400 focus:ring-2 focus:ring-violet-500/30"
@@ -111,16 +116,16 @@ export default function QuestionEditor({ question, onChange, validationError }) 
       {/* Image */}
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-            Question Image (Optional)
+          <label htmlFor="builder-image" className="builder-field-title">
+            Question image <span className="builder-optional">(optional)</span>
           </label>
-          <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/15">
-            <ImagePlus className="h-4 w-4" />
+          <label className="builder-file">
+            <ImagePlus className="h-4 w-4" aria-hidden="true" />
             {uploadingImage ? 'Uploading...' : 'Upload Image'}
             <input
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              className="hidden"
+              className="sr-only"
               disabled={uploadingImage}
               onChange={handleImageFile}
             />
@@ -128,6 +133,7 @@ export default function QuestionEditor({ question, onChange, validationError }) 
         </div>
 
         <input
+          id="builder-image"
           type="url"
           placeholder="https://... (or upload above)"
           value={question.imageUrl || ''}
@@ -148,11 +154,11 @@ export default function QuestionEditor({ question, onChange, validationError }) 
 
       {/* Answer Options or Type Answer */}
       {question.type === 'TYPE_ANSWER' ? (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Accepted Short Answers (Case & Spacing Normalized)
-            </label>
+        <section aria-labelledby="builder-answers" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="builder-answers" className="builder-field-title">
+              Accepted answers
+            </h3>
             <Button
               size="sm"
               variant="secondary"
@@ -169,13 +175,15 @@ export default function QuestionEditor({ question, onChange, validationError }) 
                   type="text"
                   maxLength={200}
                   placeholder={`Accepted answer #${idx + 1}`}
+                  aria-label={`Accepted answer ${idx + 1}`}
                   value={ans}
                   onChange={e => updateAcceptedAnswer(idx, e.target.value)}
-                  className="flex-1 rounded-xl border border-emerald-400/30 bg-[#0F0A2D]/90 px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:border-emerald-400"
+                  className="min-w-0 flex-1 rounded-xl border border-emerald-400/30 bg-[#181925] px-3.5 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:border-emerald-400"
                 />
                 {question.acceptedAnswers.length > 1 && (
                   <button
                     type="button"
+                    aria-label={`Remove accepted answer ${idx + 1}`}
                     onClick={() => removeAcceptedAnswer(idx)}
                     className="rounded-xl p-2 text-slate-400 hover:bg-rose-500/20 hover:text-rose-300"
                   >
@@ -185,18 +193,20 @@ export default function QuestionEditor({ question, onChange, validationError }) 
               </div>
             ))}
           </div>
-        </div>
+        </section>
       ) : (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              Options{' '}
-              {question.type === 'POLL'
-                ? '(Poll — no correct option)'
-                : question.type === 'MULTI'
-                  ? '(Select 2+ correct options)'
-                  : '(Mark 1 correct option)'}
-            </label>
+        <section aria-labelledby="builder-options" className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 id="builder-options" className="builder-field-title">Answer options</h3>
+              <p className="builder-optional text-xs">
+                {question.type === 'POLL'
+                  ? 'Polls have no correct answer.'
+                  : question.type === 'MULTI'
+                    ? 'Mark at least two correct answers.'
+                    : 'Mark one correct answer.'}
+              </p>
+            </div>
             {question.type !== 'TRUE_FALSE' && question.options.length < 4 && (
               <Button size="sm" variant="secondary" onClick={addOption}>
                 <Plus className="h-3.5 w-3.5" /> Add Option
@@ -204,18 +214,19 @@ export default function QuestionEditor({ question, onChange, validationError }) 
             )}
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="builder-options">
             {question.options.map((opt, idx) => {
               const theme = getAnswerTheme(idx);
               return (
                 <div
                   key={opt.id}
-                  style={{ borderColor: opt.isCorrect ? '#34D399' : theme.border }}
-                  className="flex items-center gap-2 rounded-2xl border bg-[#0F0A2D]/90 p-2.5"
+                  className="builder-option"
+                  data-correct={opt.isCorrect}
                 >
                   <span
-                    style={{ backgroundColor: theme.color }}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg text-white"
+                    style={{ backgroundColor: theme.color, color: theme.ink }}
+                    className="builder-option-shape"
+                    aria-hidden="true"
                   >
                     {theme.shape}
                   </span>
@@ -224,6 +235,7 @@ export default function QuestionEditor({ question, onChange, validationError }) 
                     type="text"
                     maxLength={200}
                     placeholder={`Option ${idx + 1}`}
+                    aria-label={`Option ${idx + 1}`}
                     value={opt.text}
                     onChange={e => updateOption(idx, { text: e.target.value })}
                     className="min-w-0 flex-1 bg-transparent text-sm font-semibold text-white placeholder-slate-400 outline-none"
@@ -238,11 +250,8 @@ export default function QuestionEditor({ question, onChange, validationError }) 
                           : setCorrectSingle(idx)
                       }
                       title="Toggle correct answer"
-                      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${
-                        opt.isCorrect
-                          ? 'border-emerald-400 bg-emerald-500 text-white'
-                          : 'border-white/20 bg-white/5 text-slate-400 hover:border-white/40'
-                      }`}
+                      aria-pressed={opt.isCorrect}
+                      className="builder-correct"
                     >
                       <Check className="h-4 w-4 stroke-[3]" />
                     </button>
@@ -262,7 +271,7 @@ export default function QuestionEditor({ question, onChange, validationError }) 
               );
             })}
           </div>
-        </div>
+        </section>
       )}
     </Card>
   );

@@ -105,11 +105,11 @@ export default function Quizzes() {
       <Navbar />
 
       <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="workspace-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="font-display text-3xl font-bold text-white">My Quizzes</h1>
             <p className="text-sm text-slate-300">
-              Create, edit with AI, or launch a live 6-digit PIN battle.
+              Build a quiz or start a live game.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
@@ -173,7 +173,7 @@ export default function Quizzes() {
             {quizzes.map(quiz => (
               <Card key={quiz._id} className="flex flex-col justify-between gap-4 p-0 overflow-hidden">
                 <div>
-                  <div className="relative h-36 bg-gradient-to-br from-violet-700/60 via-purple-800/50 to-indigo-900/70">
+                  <div className="relative h-36">
                     {quiz.coverUrl ? (
                       <img
                         src={quiz.coverUrl}
@@ -183,9 +183,7 @@ export default function Quizzes() {
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <div className="flex h-full items-center justify-center font-display text-2xl font-bold text-white/30">
-                        QuizBlitz
-                      </div>
+                      <div className="quiz-cover-pattern h-full" aria-hidden="true" />
                     )}
                     <div className="absolute left-3 top-3 flex items-center gap-2">
                       <Badge tone={quiz.visibility === 'PUBLIC' ? 'emerald' : 'slate'}>

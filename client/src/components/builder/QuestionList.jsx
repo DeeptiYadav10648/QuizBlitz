@@ -1,5 +1,5 @@
-import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
-import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Copy, GripVertical, Plus, Trash2 } from 'lucide-react';
 import Button from '../common/Button.jsx';
@@ -25,27 +25,23 @@ function SortableQuestionItem({
     <div
       ref={setNodeRef}
       style={style}
-      onClick={onSelect}
-      className={`group flex cursor-pointer items-center gap-2 rounded-xl border p-2.5 transition ${
-        selected
-          ? 'border-violet-400 bg-violet-500/20'
-          : 'border-white/10 bg-white/5 hover:bg-white/10'
-      } ${isDragging ? 'opacity-60 shadow-2xl' : ''}`}
+      className={`builder-question-row group ${isDragging ? 'opacity-60 shadow-2xl' : ''}`}
+      data-selected={selected}
     >
       <button
         type="button"
         {...attributes}
         {...listeners}
         onClick={e => e.stopPropagation()}
-        className="cursor-grab rounded p-1 text-slate-400 hover:text-white active:cursor-grabbing"
+        className="touch-none cursor-grab rounded p-1 text-slate-400 hover:text-white active:cursor-grabbing"
         aria-label="Drag to reorder"
       >
         <GripVertical className="h-4 w-4" />
       </button>
 
-      <div className="min-w-0 flex-1">
+      <button type="button" onClick={onSelect} aria-pressed={selected} className="min-w-0 flex-1 text-left">
         <div className="flex items-center justify-between gap-1">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-violet-300">
+          <span className="builder-question-meta">
             Q{index + 1} · {question.type}
           </span>
           <span className="text-[11px] text-slate-400">{question.timeLimitSec}s</span>
@@ -53,7 +49,7 @@ function SortableQuestionItem({
         <p className="truncate text-xs font-medium text-white">
           {question.text?.trim() || 'Untitled question'}
         </p>
-      </div>
+      </button>
 
       <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100">
         <button
@@ -92,7 +88,10 @@ export default function QuestionList({
   onDuplicate,
   onDelete
 }) {
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   const handleDragEnd = event => {
     const { active, over } = event;
@@ -105,9 +104,9 @@ export default function QuestionList({
   };
 
   return (
-    <div className="arena-glass flex flex-col gap-3 rounded-2xl p-4 h-fit">
-      <div className="flex items-center justify-between">
-        <h2 className="font-display text-sm font-bold uppercase tracking-wider text-slate-200">
+    <section className="arena-glass flex h-fit flex-col gap-3 rounded-2xl p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="builder-panel-heading">
           Questions ({questions.length})
         </h2>
         <Button size="sm" onClick={onAdd}>
@@ -132,6 +131,6 @@ export default function QuestionList({
           </div>
         </SortableContext>
       </DndContext>
-    </div>
+    </section>
   );
 }

@@ -1,118 +1,66 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { motion, useReducedMotion } from 'framer-motion';
-import { Crown, Medal } from 'lucide-react';
+import { Flag } from 'lucide-react';
 import { soundEffects } from '../../utils/soundEffects.js';
+import PlayerBadge from './PlayerBadge.jsx';
+import ArcadeMascot from './ArcadeMascot.jsx';
+import LiveEffects from './LiveEffects.jsx';
+import './LiveRoom.css';
 
-export default function Podium({ topPlayers = [] }) {
-  const [step, setStep] = useState(0);
+const colors = ['#dbfb79', '#ded9ff', '#ffbdab'];
+
+export default function Podium({ topPlayers = [], celebrate = true }) {
   const reduceMotion = useReducedMotion();
+  const hasPlayers = topPlayers.length > 0;
+  const animateResults = celebrate && !reduceMotion;
 
   useEffect(() => {
-    if (reduceMotion) {
-      setStep(3);
-      return undefined;
-    }
-    setStep(0);
-    const t1 = setTimeout(() => setStep(1), 450);
-    const t2 = setTimeout(() => setStep(2), 1100);
-    const t3 = setTimeout(() => {
-      setStep(3);
+    if (!animateResults || !hasPlayers) return undefined;
+    const reveal = setTimeout(() => {
       soundEffects.podium();
-      try {
-        confetti({ particleCount: 110, spread: 80, origin: { y: 0.6 } });
-      } catch {
-        // Ignore confetti failures in headless environments.
-      }
-    }, 1750);
+      confetti({
+        particleCount: 85, spread: 70, origin: { y: .62 },
+        colors: ['#3a38e8', '#dbfb79', '#ff8b7b'], disableForReducedMotion: true
+      });
+    }, 440);
+    return () => clearTimeout(reveal);
+  }, [animateResults, hasPlayers]);
 
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-      clearTimeout(t3);
-    };
-  }, [topPlayers, reduceMotion]);
-
-  const first = topPlayers.find(p => p.rank === 1) || topPlayers[0];
-  const second = topPlayers.find(p => p.rank === 2) || topPlayers[1];
-  const third = topPlayers.find(p => p.rank === 3) || topPlayers[2];
-
-  const slots = [
-    {
-      player: second,
-      rank: 2,
-      visible: step >= 2,
-      height: 'h-40',
-      bg: 'from-slate-300/30 to-slate-500/20 border-slate-300/40',
-      badge: 'bg-slate-200 text-slate-900'
-    },
-    {
-      player: first,
-      rank: 1,
-      visible: step >= 3,
-      height: 'h-52',
-      bg: 'from-amber-400/35 to-amber-600/20 border-amber-300/60',
-      badge: 'bg-amber-400 text-slate-950'
-    },
-    {
-      player: third,
-      rank: 3,
-      visible: step >= 1,
-      height: 'h-32',
-      bg: 'from-orange-400/30 to-amber-800/20 border-orange-400/40',
-      badge: 'bg-orange-400 text-slate-950'
-    }
-  ];
+  if (!hasPlayers) {
+    return (
+      <section className="paper-podium paper-podium-empty">
+        <span className="paper-podium-symbol"><Flag size={26} aria-hidden="true" /></span>
+        <h2>Game ended</h2>
+        <p>No players made it onto the podium. Open the game report for the session details.</p>
+      </section>
+    );
+  }
 
   return (
-    <div className="arena-glass rounded-3xl p-6 sm:p-8 text-center space-y-6">
-      <div>
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-amber-300">Final Podium</p>
-        <h2 className="mt-1 font-display text-3xl font-bold text-white sm:text-4xl">
-          Arena Champions
-        </h2>
+    <section className="paper-podium live-stage">
+      <div className="paper-podium-header">
+        <ArcadeMascot mood={animateResults ? 'cheer' : 'idle'} className="podium-companion" />
+        <h2>Arena Champions</h2>
       </div>
-
-      <div className="mx-auto grid max-w-2xl grid-cols-3 items-end gap-3 sm:gap-5 pt-4">
-        {slots.map(slot => (
-          <div key={slot.rank} className="flex flex-col items-center">
-            {slot.player && slot.visible ? (
-              <motion.div
-                initial={reduceMotion ? false : { opacity: 0, y: 24, scale: 0.92 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ duration: 0.4 }}
-                className="mb-3 text-center w-full"
-              >
-                {slot.rank === 1 ? (
-                  <Crown className="mx-auto mb-1 h-8 w-8 text-amber-300" />
-                ) : (
-                  <Medal className="mx-auto mb-1 h-6 w-6 text-slate-300" />
-                )}
-                <p className="truncate font-display text-lg font-extrabold text-white sm:text-xl">
-                  {slot.player.nickname}
-                </p>
-                <p className="text-sm font-bold text-amber-300">
-                  {slot.player.score.toLocaleString()} pts
-                </p>
-              </motion.div>
-            ) : (
-              <div className="mb-3 h-16" />
-            )}
-
-            <div
-              className={`arena-podium-block w-full ${slot.height} rounded-t-2xl border bg-gradient-to-b ${slot.bg} flex flex-col items-center justify-start pt-4 transition-opacity duration-300 ${
-                slot.player && slot.visible ? 'opacity-100' : 'opacity-25'
-              }`}
-            >
-              <span
-                className={`flex h-10 w-10 items-center justify-center rounded-full font-display text-xl font-extrabold ${slot.badge}`}
-              >
-                {slot.rank}
-              </span>
-            </div>
-          </div>
+      <ol className="paper-podium-results">
+        {topPlayers.slice(0, 3).map((player, index) => (
+          <motion.li
+            key={player.rank}
+            className="paper-podium-entry"
+            style={{ '--podium-slot': colors[index] }}
+            initial={animateResults ? { opacity: 0, y: 18, rotate: index === 0 ? -3 : 3 } : false}
+            animate={{ opacity: 1, y: 0, rotate: 0 }}
+            transition={animateResults ? { delay: .12 * index, type: 'spring', stiffness: 350, damping: 25 } : { duration: 0 }}
+          >
+            <PlayerBadge nickname={player.nickname} avatar={player.avatar} />
+            <span className="paper-podium-rank" aria-label={`Rank ${player.rank}`}>#{player.rank}</span>
+            <strong>{player.nickname}</strong>
+            <span className="paper-podium-score">{player.score.toLocaleString()} pts</span>
+          </motion.li>
         ))}
-      </div>
-    </div>
+      </ol>
+      {celebrate && <LiveEffects variant="final" />}
+    </section>
   );
 }

@@ -1,8 +1,9 @@
 import { CheckCircle2 } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { getAnswerTheme } from '../../utils/colors.js';
 
 export default function RevealChart({ question, reveal }) {
+  const reduceMotion = useReducedMotion();
   if (!question || !reveal) return null;
 
   if (question.type === 'TYPE_ANSWER') {
@@ -45,13 +46,11 @@ export default function RevealChart({ question, reveal }) {
             <div key={opt.id} className="flex flex-col items-stretch gap-2">
               <div className="flex items-end justify-center h-36 rounded-2xl bg-black/25 p-2">
                 <motion.div
-                  initial={{ height: 0 }}
+                  initial={reduceMotion ? false : { height: 0 }}
                   animate={{ height: `${Math.max(12, pct)}%` }}
-                  transition={{ duration: 0.5, ease: 'easeOut' }}
-                  style={{ backgroundColor: theme.color }}
-                  className={`w-full rounded-xl flex items-start justify-center pt-2 font-display text-lg font-bold text-white shadow-lg ${
-                    !isPoll && !isCorrect ? 'opacity-45' : ''
-                  }`}
+                  transition={{ duration: reduceMotion ? 0 : 0.42, ease: 'easeOut' }}
+                  style={{ backgroundColor: theme.color, color: theme.ink }}
+                  className="flex min-h-7 w-full items-start justify-center rounded-xl font-display text-lg font-bold"
                 >
                   {count}
                 </motion.div>

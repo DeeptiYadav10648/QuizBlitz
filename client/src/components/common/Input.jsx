@@ -21,6 +21,8 @@ export default function Input({
         )}
         <input
           id={inputId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={inputId && (error || hint) ? `${inputId}-description` : undefined}
           className={`w-full rounded-xl border bg-[#0F0A2D]/90 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none transition focus:ring-2 ${
             Icon ? 'pl-10' : ''
           } ${
@@ -31,8 +33,8 @@ export default function Input({
           {...props}
         />
       </div>
-      {error && <p className="text-xs font-medium text-rose-400">{error}</p>}
-      {!error && hint && <p className="text-xs text-slate-400">{hint}</p>}
+      {error && <p id={inputId && `${inputId}-description`} role="alert" className="text-xs font-medium text-rose-300">{error}</p>}
+      {!error && hint && <p id={inputId && `${inputId}-description`} className="text-xs text-slate-400">{hint}</p>}
     </div>
   );
 }

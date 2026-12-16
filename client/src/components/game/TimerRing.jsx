@@ -12,7 +12,7 @@ export default function TimerRing({ timeLimitSec = 20, remainingMs = 0, size = 1
   const dashOffset = circumference * (1 - progress);
 
   const ringColor =
-    secondsLeft <= 5 ? '#F43F5E' : secondsLeft <= 10 ? '#F59E0B' : '#A855F7';
+    secondsLeft <= 5 ? '#cf334d' : secondsLeft <= 10 ? '#a97315' : '#3a38e8';
 
   return (
     <div
@@ -24,8 +24,8 @@ export default function TimerRing({ timeLimitSec = 20, remainingMs = 0, size = 1
           cx={size / 2}
           cy={size / 2}
           r={radius}
-          fill="rgba(12, 7, 36, 0.75)"
-          stroke="rgba(255, 255, 255, 0.14)"
+          fill="#fffcf3"
+          stroke="#ded9ff"
           strokeWidth={strokeWidth}
         />
         <motion.circle

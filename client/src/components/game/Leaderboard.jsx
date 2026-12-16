@@ -1,13 +1,15 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowDown, ArrowUp, Minus, Trophy } from 'lucide-react';
+import PlayerBadge from './PlayerBadge.jsx';
 
 export default function Leaderboard({ players = [] }) {
+  const reduceMotion = useReducedMotion();
   return (
     <div className="arena-glass rounded-3xl p-6 space-y-4">
-      <div className="flex items-center justify-between">
-        <h3 className="flex items-center gap-2 font-display text-2xl font-bold text-white">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-display text-2xl font-bold text-white">
           <Trophy className="h-6 w-6 text-amber-400" /> Top 5 Leaderboard
-        </h3>
+        </h2>
         <span className="text-xs font-semibold uppercase tracking-wider text-violet-300">
           Live Standings
         </span>
@@ -20,19 +22,19 @@ export default function Leaderboard({ players = [] }) {
           <AnimatePresence>
             {players.map(player => (
               <motion.div
-                key={player.nickname}
-                layout
-                initial={{ opacity: 0, x: -24 }}
+                key={player.playerId ?? player.nickname}
+                layout={!reduceMotion}
+                initial={reduceMotion ? false : { opacity: 0, x: -24 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 24 }}
-                transition={{ duration: 0.25 }}
-                className="flex items-center justify-between gap-4 rounded-2xl border border-white/10 bg-white/10 px-4 py-3"
+                transition={{ duration: reduceMotion ? 0 : 0.25 }}
+                className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/5 px-3 py-3 sm:gap-4"
               >
-                <div className="flex items-center gap-3.5 min-w-0">
+                <div className="flex min-w-0 items-center gap-2 sm:gap-3.5">
                   <span
                     className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl font-display text-lg font-extrabold ${
                       player.rank === 1
-                        ? 'bg-amber-400 text-slate-950'
+                        ? 'bg-[#dbfb79] text-slate-950'
                         : player.rank === 2
                           ? 'bg-slate-200 text-slate-900'
                           : player.rank === 3
@@ -42,6 +44,7 @@ export default function Leaderboard({ players = [] }) {
                   >
                     {player.rank}
                   </span>
+                  <PlayerBadge nickname={player.nickname} avatar={player.avatar} className="hidden sm:inline-grid" />
                   <span className="truncate text-lg font-bold text-white">{player.nickname}</span>
                 </div>
 

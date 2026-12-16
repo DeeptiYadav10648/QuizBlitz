@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Sparkles, UserCheck } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { ArrowLeft, ArrowRight, Ticket } from 'lucide-react';
 import { gameService } from '../services/gameService.js';
 import { PLAYER_SESSION_KEY } from '../services/api.js';
 import Navbar from '../components/common/Navbar.jsx';
-import Card from '../components/common/Card.jsx';
 import Input from '../components/common/Input.jsx';
 import Button from '../components/common/Button.jsx';
-import ArenaMascot from '../components/game/ArenaMascot.jsx';
+import PlayerBadge, { avatarOptions } from '../components/game/PlayerBadge.jsx';
+import LiveEffects from '../components/game/LiveEffects.jsx';
+import '../components/game/LiveRoom.css';
 
 const NICKNAME_REGEX = /^[\p{L}\p{N} _-]+$/u;
 
@@ -16,6 +16,7 @@ export default function Join() {
   const { pin = '' } = useParams();
   const navigate = useNavigate();
   const [nickname, setNickname] = useState('');
+  const [avatar, setAvatar] = useState('bolt');
   const [error, setError] = useState('');
   const [suggestions, setSuggestions] = useState([]);
   const [joining, setJoining] = useState(false);
@@ -49,7 +50,7 @@ export default function Join() {
     setSuggestions([]);
     try {
       const cleanName = nickname.trim();
-      const data = await gameService.join(pin, cleanName);
+      const data = await gameService.join(pin, cleanName, avatar);
       localStorage.setItem(
         PLAYER_SESSION_KEY,
         JSON.stringify({
@@ -57,10 +58,10 @@ export default function Join() {
           playerId: data.playerId,
           playerToken: data.playerToken,
           pin,
-          nickname: cleanName
+          nickname: cleanName,
+          avatar
         })
       );
-      toast.success("You're in!");
       navigate('/play', { replace: true });
     } catch (err) {
       const messages = {
@@ -79,78 +80,96 @@ export default function Join() {
   };
 
   return (
-    <div className="arena-stage min-h-screen flex flex-col">
+    <div className="arena-stage flex min-h-screen flex-col">
       <Navbar />
-      <main className="flex flex-1 items-center justify-center px-4 py-12">
-        <div className="w-full max-w-md space-y-5">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" /> Change Game PIN
+      <main className="flex flex-1 items-center justify-center px-4 py-8 sm:py-14">
+        <div className="w-full max-w-3xl space-y-5">
+          <Link to="/" className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-300 hover:text-white">
+            <ArrowLeft size={16} aria-hidden="true" /> Change Game PIN
           </Link>
 
-          <Card className="p-7">
-            <ArenaMascot className="arena-mascot-small mx-auto" />
-            <div className="mb-6 text-center space-y-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-violet-400/30 bg-violet-500/15 px-3 py-1 text-xs font-bold tracking-widest text-violet-200">
-                <Sparkles className="h-3.5 w-3.5" /> PIN {validPin ? `${pin.slice(0, 3)} ${pin.slice(3)}` : 'INVALID'}
+          <section className="join-ticket">
+            <div className="join-ticket-face live-stage">
+              <span className="join-ticket-pin">
+                <Ticket size={17} aria-hidden="true" /> {validPin ? `PIN ${pin.slice(0, 3)} ${pin.slice(3)}` : 'Invalid PIN'}
               </span>
-              <h1 className="font-display text-2xl font-bold text-white">Pick your nickname</h1>
-              <p className="text-sm text-slate-300">
-                This is what everyone will see on the projector leaderboard.
-              </p>
+              <PlayerBadge key={avatar} avatar={avatar} className="join-preview-badge avatar-preview" />
+              <span className="join-ticket-name" aria-hidden="true">{nickname.trim() || 'Your nickname'}</span>
+              <LiveEffects key={`spark-${avatar}`} variant="join" />
             </div>
 
-            {!validPin ? (
-              <div className="space-y-4 text-center">
-                <p className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-200">
-                  The Game PIN in this link is invalid. Please enter a 6-digit PIN.
-                </p>
-                <Link to="/">
-                  <Button className="w-full">Back to PIN Entry</Button>
-                </Link>
-              </div>
-            ) : (
-              <form onSubmit={handleJoin} className="space-y-4" noValidate>
-                <Input
-                  label="Nickname"
-                  name="nickname"
-                  type="text"
-                  maxLength={15}
-                  autoFocus
-                  placeholder="e.g. Aarav_99"
-                  icon={UserCheck}
-                  value={nickname}
-                  onChange={e => {
-                    setNickname(e.target.value);
-                    if (error) setError('');
-                    setSuggestions([]);
-                  }}
-                  error={error}
-                  hint={`${nickname.trim().length}/15 characters`}
-                />
-
-                {suggestions.length > 0 && (
-                  <div className="flex flex-wrap gap-2" aria-label="Available nickname suggestions">
-                    {suggestions.map(name => (
-                      <Button key={name} size="sm" variant="secondary" onClick={() => {
-                        setNickname(name);
-                        setError('');
-                        setSuggestions([]);
-                      }}>
-                        {name}
-                      </Button>
-                    ))}
-                  </div>
-                )}
-
-                <Button type="submit" size="lg" loading={joining} className="w-full">
-                  {joining ? 'Looking for game…' : 'Enter Arena'}
-                </Button>
-              </form>
-            )}
-          </Card>
+            <div className="join-ticket-form">
+              <h1 className="font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">Pick your nickname</h1>
+              <p className="mb-6 mt-2 text-sm text-slate-300">This is the name everyone will see on the host screen.</p>
+              {!validPin ? (
+                <div className="space-y-4">
+                  <p role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-sm text-rose-200">
+                    The Game PIN in this link is invalid. Please enter a 6-digit PIN.
+                  </p>
+                  <Link to="/" className="arena-btn-primary inline-flex rounded-xl px-4 py-3 font-semibold">
+                    Back to PIN Entry
+                  </Link>
+                </div>
+              ) : (
+                <form onSubmit={handleJoin} className="space-y-4" noValidate>
+                  <Input
+                    label="Nickname"
+                    name="nickname"
+                    type="text"
+                    maxLength={15}
+                    autoComplete="nickname"
+                    placeholder="e.g. Aarav_99"
+                    value={nickname}
+                    onChange={e => {
+                      setNickname(e.target.value);
+                      setError('');
+                      setSuggestions([]);
+                    }}
+                    error={error}
+                    hint={`${nickname.trim().length}/15 characters`}
+                  />
+                  {suggestions.length > 0 && (
+                    <div className="flex flex-wrap gap-2" aria-label="Available nickname suggestions">
+                      {suggestions.map(name => (
+                        <Button key={name} size="sm" variant="secondary" onClick={() => {
+                          setNickname(name);
+                          setError('');
+                          setSuggestions([]);
+                        }}>
+                          {name}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+                  <fieldset className="join-avatar-picker" disabled={joining}>
+                    <legend>Pick an avatar</legend>
+                    <div className="join-avatar-options">
+                      {avatarOptions.map(option => (
+                        <label key={option.id} className="join-avatar-option">
+                          <input
+                            className="sr-only"
+                            type="radio"
+                            name="avatar"
+                            value={option.id}
+                            checked={avatar === option.id}
+                            onChange={() => setAvatar(option.id)}
+                          />
+                          <span className="join-avatar-tile">
+                            <PlayerBadge avatar={option.id} />
+                            <span>{option.label}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <Button type="submit" size="lg" loading={joining} className="mt-2 w-full">
+                    {joining ? 'Looking for game…' : 'Enter Arena'}
+                    {!joining && <ArrowRight size={18} aria-hidden="true" />}
+                  </Button>
+                </form>
+              )}
+            </div>
+          </section>
         </div>
       </main>
     </div>

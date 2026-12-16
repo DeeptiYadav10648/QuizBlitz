@@ -4,10 +4,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpDown,
+  ChartNoAxesColumnIncreasing,
   Download,
   RefreshCw,
+  Target,
   Trophy,
-  Users
+  Users,
+  Zap
 } from 'lucide-react';
 import {
   Bar,
@@ -19,26 +22,31 @@ import {
   YAxis
 } from 'recharts';
 import toast from 'react-hot-toast';
+import { useReducedMotion } from 'framer-motion';
 import { gameService } from '../../services/gameService.js';
 import Navbar from '../../components/common/Navbar.jsx';
 import Card from '../../components/common/Card.jsx';
 import Button from '../../components/common/Button.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import Spinner from '../../components/common/Spinner.jsx';
+import './HostEditorial.css';
 
 export default function Report() {
   const { gameId } = useParams();
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [notReady, setNotReady] = useState(false);
+  const [loadError, setLoadError] = useState('');
   const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState('rank');
   const [sortAsc, setSortAsc] = useState(true);
+  const reduceMotion = useReducedMotion();
   const [downloading, setDownloading] = useState(false);
 
   const loadReport = useCallback(async signal => {
     setLoading(true);
     setNotReady(false);
+    setLoadError('');
     try {
       const data = await gameService.getReport(gameId, { page, limit: 20, sort: sortAsc ? sortBy : '-' + sortBy }, signal);
       if (!signal?.aborted) setReport(data);
@@ -47,7 +55,7 @@ export default function Report() {
       if (err.code === 'REPORT_NOT_READY') {
         setNotReady(true);
       } else {
-        toast.error(err.message || 'Failed to load report');
+        setLoadError(err.message || 'Failed to load report');
       }
     } finally {
       if (!signal?.aborted) setLoading(false);
@@ -69,11 +77,9 @@ export default function Report() {
 
   const chartData = useMemo(() => {
     if (!report) return [];
-    return (report.questions || []).map(q => ({
+    return (report.questions || []).filter(q => Number.isFinite(q.accuracy)).map(q => ({
       name: `Q${q.index + 1}`,
-      accuracy: q.accuracy === null ? 0 : Math.round(q.accuracy * 100),
-      answered: q.answered,
-      text: q.text
+      accuracy: Math.round(q.accuracy * 100)
     }));
   }, [report]);
 
@@ -102,128 +108,115 @@ export default function Report() {
   return (
     <div className="min-h-screen flex flex-col">
       <Navbar />
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <Link
-            to="/host/games"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-white"
-          >
-            <ArrowLeft className="h-4 w-4" /> Game History
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6 sm:py-9">
+        <header className="host-editorial-header">
+          <Link to="/host/games" className="host-editorial-back">
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Game History
           </Link>
-          {report && (
-            <Button onClick={handleCsv} loading={downloading}>
-              <Download className="h-4 w-4" /> Export CSV
-            </Button>
-          )}
-        </div>
+          <div className="report-titlebar">
+            <div className="min-w-0">
+              {report && <p className="report-kicker">Game report</p>}
+              <h1>{report?.title || 'Game report'}</h1>
+              {report && (
+                <p className="report-meta">
+                  {[
+                    report.hostName && `Hosted by ${report.hostName}`,
+                    report.endedAt && `Completed ${new Date(report.endedAt).toLocaleString()}`,
+                    report.durationSec != null && `${Math.floor(report.durationSec / 60)}m ${Math.floor(report.durationSec % 60)}s`
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              )}
+            </div>
+            {report && !notReady && !loadError && (
+              <Button onClick={handleCsv} loading={downloading} className="shrink-0">
+                <Download className="h-4 w-4" /> Export CSV
+              </Button>
+            )}
+          </div>
+        </header>
 
         {loading ? (
           <Spinner label="Generating game analytics..." size="lg" />
         ) : notReady ? (
           <Card className="mx-auto max-w-md space-y-4 p-8 text-center">
             <AlertTriangle className="mx-auto h-12 w-12 text-amber-300" />
-            <h1 className="font-display text-2xl font-bold text-white">Report Not Ready Yet</h1>
+            <h2 className="font-display text-2xl font-bold text-white">Report not ready yet</h2>
             <p className="text-sm text-slate-300">
-              Finish the live game in the projector screen so final scores and round batches are
-              persisted.
+              Finish the game from the host screen to save scores and round results.
             </p>
-            <div className="flex justify-center gap-3">
+            <div className="flex flex-wrap justify-center gap-3">
               <Button onClick={() => loadReport()} variant="secondary">
                 <RefreshCw className="h-4 w-4" /> Retry
               </Button>
-              <Link to={`/host/game/${gameId}`}>
-                <Button>Open Projector</Button>
+              <Link to={`/host/game/${gameId}`} className="arena-btn-primary inline-flex items-center rounded-lg px-4 py-2 text-sm font-bold text-white">
+                Open Projector
               </Link>
             </div>
           </Card>
+        ) : loadError ? (
+          <Card className="mx-auto max-w-md space-y-4 p-8 text-center" role="alert">
+            <h2 className="font-display text-xl font-bold text-white">Couldn’t load the report</h2>
+            <p className="text-sm text-slate-300">{loadError}</p>
+            <Button variant="secondary" onClick={() => loadReport()}><RefreshCw className="h-4 w-4" /> Retry</Button>
+          </Card>
         ) : report ? (
           <>
-            <div>
-              <h1 className="font-display text-3xl font-bold text-white">{report.title}</h1>
-              <p className="text-sm text-slate-300">
-                {[
-                  report.hostName && `Hosted by ${report.hostName}`,
-                  report.endedAt && `Completed ${new Date(report.endedAt).toLocaleString()}`,
-                  report.durationSec != null && `${Math.floor(report.durationSec / 60)}m ${Math.floor(report.durationSec % 60)}s`
-                ].filter(Boolean).join(' · ')}
-              </p>
-            </div>
+            <dl className="report-stats">
+              {[
+                { label: 'Players', icon: Users, value: summary.playerCount, tone: 'lilac' },
+                { label: 'Questions played', icon: ChartNoAxesColumnIncreasing, value: summary.questionCount, tone: 'mint' },
+                { label: 'Average score', icon: Zap, value: summary.playerCount && summary.questionCount ? summary.avgScore.toLocaleString() : '—', tone: 'coral' },
+                { label: 'Average accuracy', icon: Target, value: chartData.length ? `${summary.avgAccuracy}%` : '—', tone: 'lime' }
+              ].map(({ label, icon: Icon, value, tone }) => (
+                <div className="report-stat" data-tone={tone} key={label}>
+                  <dt><Icon size={17} aria-hidden="true" /> {label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
 
-            {/* Summary KPIs */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Card className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Total Players
-                </p>
-                <p className="flex items-center gap-2 font-display text-3xl font-extrabold text-white">
-                  <Users className="h-6 w-6 text-violet-300" /> {summary.playerCount}
-                </p>
-              </Card>
-              <Card className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Questions Played
-                </p>
-                <p className="font-display text-3xl font-extrabold text-white">
-                  {summary.questionCount}
-                </p>
-              </Card>
-              <Card className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Average Score
-                </p>
-                <p className="font-display text-3xl font-extrabold text-amber-300">
-                  {summary.avgScore.toLocaleString()}
-                </p>
-              </Card>
-              <Card className="space-y-1">
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  Avg Accuracy
-                </p>
-                <p className="font-display text-3xl font-extrabold text-emerald-300">
-                  {summary.avgAccuracy}%
-                </p>
-              </Card>
-            </div>
-
+            {chartData.length ? (
             <div className="grid gap-6 lg:grid-cols-12">
               {/* Per-question Accuracy Chart */}
-              <Card className="lg:col-span-7 space-y-4">
-                <h2 className="font-display text-lg font-bold text-white">
-                  Accuracy per Question (%)
+              <Card className="min-w-0 space-y-4 lg:col-span-7">
+                <h2 className="builder-panel-heading">
+                  Accuracy per question
                 </h2>
-                <div className="h-72 w-full">
+                <div className="h-72 w-full overflow-clip">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.08)" />
-                      <XAxis dataKey="name" stroke="#CBD5E1" fontSize={12} />
-                      <YAxis domain={[0, 100]} stroke="#CBD5E1" fontSize={12} />
+                      <CartesianGrid vertical={false} strokeDasharray="3 4" stroke="#d7d0bf" />
+                      <XAxis dataKey="name" stroke="#555364" fontSize={12} />
+                      <YAxis domain={[0, 100]} tickFormatter={value => value + '%'} stroke="#555364" fontSize={12} width={45} />
                       <Tooltip
+                        formatter={value => [value + '%', 'Accuracy']}
+                        cursor={{ fill: '#efecff' }}
                         contentStyle={{
-                          backgroundColor: '#120B36',
-                          borderColor: '#7C3AED',
-                          borderRadius: '12px',
-                          color: '#fff'
+                          backgroundColor: '#fffdf5',
+                          borderColor: '#171723',
+                          borderRadius: '8px',
+                          color: '#171723'
                         }}
                       />
-                      <Bar dataKey="accuracy" fill="#8B5CF6" radius={[8, 8, 0, 0]} />
+                      <Bar dataKey="accuracy" fill="#3a38e8" maxBarSize={52} radius={[5, 5, 0, 0]} isAnimationActive={!reduceMotion} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
 
               {/* Hardest 3 Questions */}
-              <Card className="lg:col-span-5 space-y-4">
-                <h2 className="flex items-center gap-2 font-display text-lg font-bold text-white">
-                  <AlertTriangle className="h-5 w-5 text-amber-300" /> Hardest Questions
+              <Card className="min-w-0 space-y-4 lg:col-span-5">
+                <h2 className="builder-panel-heading">
+                  Hardest questions
                 </h2>
-                {report.hardest?.length === 0 ? (
+                {!report.hardest?.length ? (
                   <p className="text-sm text-slate-300">No graded questions in this session.</p>
                 ) : (
                   <div className="space-y-3">
                     {report.hardest.map(q => (
                       <div
                         key={q.index}
-                        className="rounded-2xl border border-white/10 bg-white/5 p-3.5 space-y-1.5"
+                        className="report-question space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <Badge tone="amber">Q{q.index + 1}</Badge>
@@ -231,26 +224,38 @@ export default function Report() {
                             {Math.round((q.accuracy ?? 0) * 100)}% accuracy
                           </span>
                         </div>
-                        <p className="text-sm font-semibold text-white">{q.text}</p>
-                        <p className="text-xs text-slate-400">{q.answered} responses recorded</p>
+                        <p className="break-words text-sm font-semibold text-white">{q.text}</p>
+                        <p className="text-xs text-slate-400">{q.answered} {q.answered === 1 ? 'response' : 'responses'}</p>
                       </div>
                     ))}
                   </div>
                 )}
               </Card>
             </div>
+            ) : (
+              <section className="report-empty">
+                <span className="report-empty-mark"><ChartNoAxesColumnIncreasing size={25} aria-hidden="true" /></span>
+                <div>
+                  <h2>{summary.questionCount ? 'No graded answers yet' : 'No rounds played'}</h2>
+                  <p>{summary.questionCount
+                    ? 'Accuracy and hardest questions appear once players answer a scored question.'
+                    : 'Accuracy and question breakdowns will appear in reports for games with completed rounds.'}</p>
+                </div>
+              </section>
+            )}
 
-            {/* Player Results Table */}
-            <Card className="overflow-x-auto p-0">
+            <Card className="p-0">
               <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-                <h2 className="flex items-center gap-2 font-display text-lg font-bold text-white">
-                  <Trophy className="h-5 w-5 text-amber-300" /> Player Results
+                <h2 className="builder-panel-heading flex items-center gap-2">
+                  <Trophy className="h-5 w-5" aria-hidden="true" /> Player results
                 </h2>
               </div>
-              <table className="w-full text-left text-sm">
+              {report.players.length ? (
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Player results table">
+              <table className="w-full min-w-[37rem] text-left text-sm">
                 <thead className="border-b border-white/10 text-xs uppercase tracking-wider text-slate-400">
                   <tr>
-                    <th className="px-5 py-3">
+                    <th className="px-5 py-3" aria-sort={sortBy === 'rank' ? (sortAsc ? 'ascending' : 'descending') : undefined}>
                       <button
                         type="button"
                         onClick={() => toggleSort('rank')}
@@ -259,7 +264,7 @@ export default function Report() {
                         Rank <ArrowUpDown className="h-3.5 w-3.5" />
                       </button>
                     </th>
-                    <th className="px-5 py-3">
+                    <th className="px-5 py-3" aria-sort={sortBy === 'nickname' ? (sortAsc ? 'ascending' : 'descending') : undefined}>
                       <button
                         type="button"
                         onClick={() => toggleSort('nickname')}
@@ -268,7 +273,7 @@ export default function Report() {
                         Nickname <ArrowUpDown className="h-3.5 w-3.5" />
                       </button>
                     </th>
-                    <th className="px-5 py-3">
+                    <th className="px-5 py-3" aria-sort={sortBy === 'score' ? (sortAsc ? 'ascending' : 'descending') : undefined}>
                       <button
                         type="button"
                         onClick={() => toggleSort('score')}
@@ -305,6 +310,8 @@ export default function Report() {
                   ))}
                 </tbody>
               </table>
+              </div>
+              ) : <p className="px-5 py-6 text-sm text-slate-300">No players joined this game.</p>}
               {report.playerPagination?.totalPages > 1 && (
                 <nav aria-label="Player results pages" className="flex items-center justify-between gap-3 px-5 py-4">
                   <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>

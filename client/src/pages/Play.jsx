@@ -8,9 +8,9 @@ import {
   Send,
   ShieldAlert,
   Trophy,
+  Users,
   Wifi,
-  WifiOff,
-  XCircle
+  WifiOff
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { PLAYER_SESSION_KEY } from '../services/api.js';
@@ -23,7 +23,10 @@ import Card from '../components/common/Card.jsx';
 import Spinner from '../components/common/Spinner.jsx';
 import AnswerButton from '../components/game/AnswerButton.jsx';
 import ArenaScene from '../components/game/ArenaScene.jsx';
-import ArenaMascot from '../components/game/ArenaMascot.jsx';
+import PlayerBadge from '../components/game/PlayerBadge.jsx';
+import ArcadeMascot from '../components/game/ArcadeMascot.jsx';
+import LiveEffects from '../components/game/LiveEffects.jsx';
+import '../components/game/LiveRoom.css';
 
 export default function Play() {
   const navigate = useNavigate();
@@ -49,6 +52,8 @@ export default function Play() {
     result: null,
     top: [],
     final: null,
+    lobby: null,
+    identity: null,
     kicked: false,
     endedReason: null,
     serverOffsetMs: 0
@@ -80,6 +85,8 @@ export default function Play() {
       result: snap.result ?? (snap.phase === 'QUESTION' ? null : prev.result),
       top: snap.top ?? prev.top,
       final: snap.final ?? prev.final,
+      lobby: snap.lobby ?? prev.lobby,
+      identity: snap.identity ?? prev.identity,
       serverOffsetMs
     }));
   }, []);
@@ -172,6 +179,14 @@ export default function Play() {
       }));
     };
 
+    const onLobbyRoom = lobby => {
+      setGameState(prev => prev.phase !== 'LOBBY' ? prev : {
+        ...prev,
+        lobby,
+        identity: lobby.players.find(player => player.playerId === session.playerId) ?? prev.identity
+      });
+    };
+
     const onAnswerResult = res => {
       setGameState(prev => (res.questionIndex !== prev.currentIndex ? prev : {
         ...prev,
@@ -249,6 +264,7 @@ export default function Play() {
     };
 
     socket.on('game:state', onGameState);
+    socket.on('lobby:room', onLobbyRoom);
     socket.on('question:show', onQuestionShow);
     socket.on('answer:result', onAnswerResult);
     socket.on('question:reveal', onQuestionReveal);
@@ -262,6 +278,7 @@ export default function Play() {
 
     return () => {
       socket.off('game:state', onGameState);
+      socket.off('lobby:room', onLobbyRoom);
       socket.off('question:show', onQuestionShow);
       socket.off('answer:result', onAnswerResult);
       socket.off('question:reveal', onQuestionReveal);
@@ -273,7 +290,7 @@ export default function Play() {
       socket.off('kicked', onKicked);
       socket.off('game:ended', onEnded);
     };
-  }, [socketRef, applySnapshot]);
+  }, [socketRef, applySnapshot, session]);
 
   const { remainingSec, remainingMs } = useCountdown({
     deadlineAt: gameState.question?.deadlineAt,
@@ -379,10 +396,17 @@ export default function Play() {
     );
   }
 
+  const identity = gameState.identity ?? session;
+  const lobby = gameState.lobby;
+  const roundResult = gameState.result;
+  const roundEffect = roundResult
+    ? roundResult.correct ? 'correct' : roundResult.correct === null || roundResult.points > 0 ? 'partial' : 'miss'
+    : null;
+
   return (
     <div className="arena-stage min-h-screen flex flex-col">
       {/* Compact mobile top bar */}
-      <header className="border-b border-white/10 bg-[#0D0829]/90 px-4 py-3 backdrop-blur-md">
+      <header className="arena-navbar border-b border-white/10 px-4 py-3">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-2">
           <Logo to="/" size="sm" />
           <div className="flex items-center gap-2">
@@ -426,21 +450,55 @@ export default function Play() {
             </p>
           </Card>
         ) : gameState.phase === 'LOBBY' ? (
-          <Card className="space-y-4 p-8 text-center">
-            <ArenaMascot className="arena-mascot-small mx-auto" />
-            <span className="inline-flex rounded-full bg-emerald-500/20 border border-emerald-400/30 px-4 py-1 text-xs font-bold uppercase tracking-wider text-emerald-200">
-              You&apos;re In!
-            </span>
-            <h1 className="font-display text-3xl font-extrabold text-white">{session.nickname}</h1>
-            <p className="text-sm text-slate-300">
-              See your nickname on the projector? Waiting for the host to start Game #{session.pin}.
-            </p>
-            <Spinner label="Waiting for Question 1..." />
-          </Card>
+          <div className="lobby-ticket player-arcade-ticket live-stage">
+            <div className="lobby-ticket-main">
+              <span className="lobby-ticket-status">
+                <CheckCircle2 size={16} aria-hidden="true" /> You&apos;re in!
+              </span>
+              <div className="lobby-entry">
+                <PlayerBadge nickname={identity.nickname} avatar={identity.avatar} className="join-preview-badge" />
+              </div>
+              <h1 className="font-display text-4xl font-bold tracking-tight">{identity.nickname}</h1>
+            </div>
+            {lobby && (
+              <section className="player-lobby-room" aria-label="Lobby players">
+                <div className="player-lobby-heading">
+                  <span><Users size={17} aria-hidden="true" /> In the room</span>
+                  <span role="status">{lobby.total} connected</span>
+                </div>
+                {lobby.total <= 1 ? (
+                  <div className="player-lobby-solo">
+                    <ArcadeMascot interactive />
+                    <div>
+                      <strong>You&apos;re the only player here.</strong>
+                      <p>Give Zip a high-five while you wait.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <ul className="player-lobby-crew" role="list">
+                    {lobby.players.map(player => (
+                      <li key={player.playerId}>
+                        <PlayerBadge nickname={player.nickname} avatar={player.avatar} />
+                        <span title={player.nickname}>
+                          {player.nickname}{player.playerId === session.playerId && ' (you)'}
+                        </span>
+                      </li>
+                    ))}
+                    {lobby.total > lobby.players.length && <li className="player-lobby-more">+{lobby.total - lobby.players.length} more</li>}
+                  </ul>
+                )}
+              </section>
+            )}
+            <div className="lobby-ticket-footer">
+              <span className="lobby-pin">PIN {session.pin}</span>
+              <span role="status">Waiting for the host to start.</span>
+            </div>
+            <LiveEffects variant="join" />
+          </div>
         ) : gameState.phase === 'QUESTION' && gameState.question ? (
           gameState.submitted ? (
-            <Card className="space-y-4 p-8 text-center">
-              <CheckCircle2 className="arena-stamp mx-auto h-14 w-14 text-emerald-400" />
+            <Card className="answer-lock-stage live-stage space-y-4 p-8 text-center">
+              <ArcadeMascot character="pip" mood="think" className="round-mascot" />
               <h2 className="font-display text-2xl font-bold text-white">Answer Locked!</h2>
               <p className="text-sm text-slate-300">
                 Keep your eyes on the big screen for the reveal.
@@ -448,6 +506,7 @@ export default function Play() {
               <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold text-slate-200">
                 <Clock className="h-3.5 w-3.5" /> {remainingSec}s remaining
               </div>
+              <LiveEffects variant="join" />
             </Card>
           ) : (
             <div className="space-y-4">
@@ -459,8 +518,14 @@ export default function Play() {
                   <Clock className="h-3.5 w-3.5 text-amber-300" /> {remainingSec}s
                 </span>
               </div>
+              <div className="round-time-track" aria-hidden="true">
+                <div
+                  className={remainingSec <= 5 ? 'round-time-fill is-urgent' : 'round-time-fill'}
+                  style={{ transform: `scaleX(${Math.max(0, Math.min(1, remainingMs / (gameState.question.timeLimitSec * 1000)))})` }}
+                />
+              </div>
 
-              <Card className="arena-question-card p-4">
+              <Card className="arena-question-card live-stage live-question p-4">
                 <p className="font-display text-lg font-bold text-white leading-snug">
                   {gameState.question.projectorOnly
                     ? 'Read the question on the host screen.'
@@ -471,6 +536,7 @@ export default function Play() {
                     Closing answer window...
                   </p>
                 )}
+                <LiveEffects variant="question" />
               </Card>
 
               {gameState.question.type === 'TYPE_ANSWER' ? (
@@ -529,7 +595,7 @@ export default function Play() {
             </div>
           )
         ) : gameState.phase === 'REVEAL' ? (
-          <Card className="space-y-4 p-8 text-center">
+          <Card className={`round-receipt live-stage space-y-3 p-6 text-center sm:p-8 ${gameState.result?.correct ? 'round-receipt-win' : ''}`} role="status">
             {!gameState.result ? (
               <>
                 <Clock className="mx-auto h-12 w-12 text-slate-400" />
@@ -544,20 +610,21 @@ export default function Play() {
               </>
             ) : gameState.result.correct ? (
               <>
-                <CheckCircle2 className="mx-auto h-14 w-14 text-emerald-400" />
-                <h2 className="font-display text-3xl font-extrabold text-emerald-300">
+                <ArcadeMascot mood="cheer" className="round-mascot" />
+                <h2 className="round-points font-display font-extrabold">
                   Correct! +{gameState.result.points}
                 </h2>
-                <p className="text-sm text-slate-200">
-                  Streak: <span className="font-bold text-amber-300">{gameState.result.streak}</span>{' '}
-                  • Current Rank:{' '}
-                  <span className="font-bold text-white">#{gameState.result.rank ?? '—'}</span>
-                </p>
+                <div className="round-score-strip">
+                  <span><Flame size={16} aria-hidden="true" /> {gameState.result.streak} streak</span>
+                  <span><Trophy size={16} aria-hidden="true" /> Rank #{gameState.result.rank ?? '—'}</span>
+                </div>
               </>
             ) : (
               <>
-                <XCircle className="mx-auto h-14 w-14 text-rose-400" />
-                <h2 className="font-display text-3xl font-extrabold text-rose-300">Not Quite</h2>
+                <ArcadeMascot character="pip" mood="think" className="round-mascot" />
+                <h2 className="font-display text-3xl font-extrabold">
+                  {gameState.result.points > 0 ? `Partial credit +${gameState.result.points}` : 'Not quite'}
+                </h2>
                 <p className="text-sm text-slate-300">
                   Current Rank:{' '}
                   <span className="font-bold text-white">#{gameState.result.rank ?? '—'}</span> •
@@ -565,6 +632,7 @@ export default function Play() {
                 </p>
               </>
             )}
+            <LiveEffects variant={roundEffect} />
           </Card>
         ) : gameState.phase === 'LEADERBOARD' ? (
           <Card className="space-y-4 p-8 text-center">
@@ -576,22 +644,19 @@ export default function Play() {
             </p>
           </Card>
         ) : (
-          <Card className="space-y-5 p-8 text-center">
-            <Trophy className="mx-auto h-14 w-14 text-amber-300" />
-            <div className="space-y-1">
-              <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
-                Final Result
-              </p>
-              <h1 className="font-display text-4xl font-extrabold text-white">
-                {gameState.final?.rank ? `Rank #${gameState.final.rank}` : 'Game Complete'}
-              </h1>
-              {gameState.final?.total && (
-                <p className="text-sm text-slate-300">out of {gameState.final.total} players</p>
-              )}
+          <section className="player-finale live-stage">
+            <div className="player-finale-avatar">
+              <PlayerBadge nickname={identity.nickname} avatar={identity.avatar} className="join-preview-badge" />
+              <Trophy size={22} aria-hidden="true" />
             </div>
-            <div className="rounded-2xl border border-amber-400/30 bg-amber-500/15 py-4">
-              <p className="text-xs uppercase tracking-wider text-amber-200">Total Score</p>
-              <p className="font-display text-3xl font-extrabold text-amber-300">
+            <div>
+              <p className="player-finale-label">{identity.nickname}&apos;s final result</p>
+              <h1>{gameState.final?.rank ? `Rank #${gameState.final.rank}` : 'Game Complete'}</h1>
+              {gameState.final?.total > 0 && <p>Out of {gameState.final.total} {gameState.final.total === 1 ? 'player' : 'players'}</p>}
+            </div>
+            <div className="player-finale-score">
+              <p className="player-finale-label">Total Score</p>
+              <p className="font-display text-3xl font-extrabold">
                 {gameState.score.toLocaleString()} pts
               </p>
             </div>
@@ -605,7 +670,8 @@ export default function Play() {
             >
               Play Another Quiz
             </Button>
-          </Card>
+            {gameState.final && <LiveEffects variant="final" />}
+          </section>
         )}
         </ArenaScene>
       </main>

@@ -52,14 +52,14 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
     ], acceptedAnswers: [], timeLimitSec: 20, pointsMultiplier: 1
   }] }, 'owner');
   const game = games.byId(gameId);
-  const first = await game.join('Player One');
+  const first = await game.join('Player One', 'bolt');
   await assert.rejects(game.join('PLAYER ONE'), error => {
     assert.equal(error.code, 'NICKNAME_TAKEN');
     assert.deepEqual(error.details.suggestions, ['PLAYER ONE-3', 'PLAYER ONE-4', 'PLAYER ONE-5']);
     return true;
   });
   await assert.rejects(game.join('Blocked Name'), { code: 'INVALID_NICKNAME' });
-  const second = await game.join('Player Two');
+  const second = await game.join('Player Two', 'ghost');
   const third = await game.join('Player Three');
   const host = await client();
   const player = await client();
@@ -68,9 +68,23 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   const command = (socket, event, data = {}) => socket.timeout(2500).emitWithAck(event, data);
   assert.equal((await command(player, 'host:start')).error.code, 'UNAUTHORIZED');
   assert.equal((await command(host, 'host:authenticate', { gameId, token: 'demo-jwt' })).data.phase, 'LOBBY');
-  await command(player, 'player:connect', { pin, playerToken: first.playerToken });
+  const solo = (await command(player, 'player:connect', { pin, playerToken: first.playerToken })).data;
+  assert.deepEqual(solo.identity, { nickname: 'Player One', avatar: 'bolt' });
+  assert.deepEqual(solo.lobby, {
+    total: 1,
+    players: [{ playerId: first.playerId, nickname: 'Player One', connected: true, avatar: 'bolt' }]
+  });
+  const roomFilled = new Promise(resolve => {
+    const onRoom = room => {
+      if (room.total !== 3) return;
+      player.off('lobby:room', onRoom);
+      resolve(room);
+    };
+    player.on('lobby:room', onRoom);
+  });
   await command(other, 'player:connect', { pin, playerToken: second.playerToken });
   await command(last, 'player:connect', { pin, playerToken: third.playerToken });
+  assert.deepEqual((await roomFilled).players.map(p => p.avatar), ['bolt', 'ghost', undefined]);
   const additional = [];
   for (let first = 4; first <= playerCount; first += 25) {
     additional.push(...await Promise.all(Array.from({ length: Math.min(25, playerCount - first + 1) }, async (_, offset) => {
@@ -80,6 +94,9 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
       return player;
     })));
   }
+  const room = (await command(player, 'game:sync')).data.lobby;
+  assert.equal(room.total, playerCount);
+  assert.equal(room.players.length, Math.min(playerCount, 12));
   const shown = new Promise(resolve => player.once('question:show', resolve));
   const projected = new Promise(resolve => host.once('question:show', resolve));
   await command(host, 'host:start');
@@ -136,8 +153,10 @@ test('authenticated host, hidden scores, duplicate submission, reconnect and fin
   await delay(110);
   assert.equal((await command(rejoined, 'answer:submit', { ...answer, optionIds: ['2'] })).error.code, 'ALREADY_ANSWERED');
   const final = new Promise(resolve => rejoined.once('final:rank', resolve));
+  const podium = new Promise(resolve => replacementHost.once('game:podium', resolve));
   assert.equal((await command(replacementHost, 'host:next')).success, true);
   assert.equal((await final).rank, 1);
+  assert.equal((await podium)[0].avatar, 'bolt');
   assert.equal(game.phase, 'PODIUM');
   await delay(110);
   assert.equal((await command(replacementHost, 'host:next', { expectedStateVersion: game.version - 1 })).error.code, 'STALE_STATE');

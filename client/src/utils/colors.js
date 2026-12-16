@@ -1,7 +1,8 @@
 export const ANSWER_THEMES = [
   {
     key: 'RED',
-    color: '#E21B3C',
+    color: '#ff8b7b',
+    ink: '#171723',
     hover: '#C81633',
     border: '#FF4D6A',
     shape: '▲',
@@ -9,7 +10,8 @@ export const ANSWER_THEMES = [
   },
   {
     key: 'BLUE',
-    color: '#1368CE',
+    color: '#a7b6ff',
+    ink: '#171723',
     hover: '#1057AD',
     border: '#3B8CF0',
     shape: '●',
@@ -17,7 +19,8 @@ export const ANSWER_THEMES = [
   },
   {
     key: 'YELLOW',
-    color: '#D89E00',
+    color: '#ffe080',
+    ink: '#171723',
     hover: '#BC8900',
     border: '#F5C038',
     shape: '♦',
@@ -25,7 +28,8 @@ export const ANSWER_THEMES = [
   },
   {
     key: 'GREEN',
-    color: '#26890C',
+    color: '#abefad',
+    ink: '#171723',
     hover: '#1F710A',
     border: '#3DB81C',
     shape: '■',

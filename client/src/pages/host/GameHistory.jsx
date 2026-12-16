@@ -1,173 +1,161 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, History, PlayCircle, Search } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { ArrowRight, BarChart3, CalendarDays, Flag, History, PlayCircle, Search, Ticket } from 'lucide-react';
 import { gameService } from '../../services/gameService.js';
 import Navbar from '../../components/common/Navbar.jsx';
-import Card from '../../components/common/Card.jsx';
 import Button from '../../components/common/Button.jsx';
-import Badge from '../../components/common/Badge.jsx';
 import Spinner from '../../components/common/Spinner.jsx';
+import '../ArcadeWorkspace.css';
+
+const statuses = [
+  { value: '', label: 'All games' },
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'ENDED', label: 'Completed' },
+  { value: 'INTERRUPTED', label: 'Interrupted' }
+];
+
+const gameDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+function SessionTicket({ game, index }) {
+  const active = game.status === 'ACTIVE';
+  const ended = game.status === 'ENDED';
+  const StatusIcon = active ? PlayCircle : ended ? Flag : History;
+  return (
+    <li className="arcade-session" data-status={game.status} style={{ '--card-delay': Math.min(index, 7) * 45 + 'ms' }}>
+      <div className="arcade-session-mark" aria-hidden="true"><StatusIcon size={27} /></div>
+      <article className="arcade-session-body">
+        <div className="arcade-session-title">
+          <h3>{game.title}</h3>
+          <span className="arcade-session-status">{active ? 'Active' : ended ? 'Completed' : 'Interrupted'}</span>
+        </div>
+        <div className="arcade-session-meta">
+          <span className="arcade-mono"><Ticket size={15} aria-hidden="true" /> PIN {game.pin}</span>
+          {game.createdAt && (
+            <time dateTime={game.createdAt}><CalendarDays size={15} aria-hidden="true" /> {gameDate.format(new Date(game.createdAt))}</time>
+          )}
+        </div>
+      </article>
+      <div className="arcade-session-action">
+        {active ? (
+          <Link className="arcade-ticket-link arena-btn-primary" to={'/host/game/' + game._id}>
+            Resume <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        ) : ended ? (
+          <Link className="arcade-ticket-link paper-link-button" to={'/host/reports/' + game._id}>
+            <BarChart3 size={16} aria-hidden="true" /> View report
+          </Link>
+        ) : <span>Session closed</span>}
+      </div>
+    </li>
+  );
+}
 
 export default function GameHistory() {
   const [games, setGames] = useState([]);
-  const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [meta, setMeta] = useState({ totalPages: 1, total: 0 });
+  const [page, setPage] = useState(1);
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-
-  const loadGames = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      try {
-        const data = await gameService.list({
-          page,
-          limit: 15,
-          sort: '-createdAt',
-          ...(status ? { status } : {}),
-          ...(search.trim() ? { search: search.trim() } : {})
-        });
-        setGames(data.items || []);
-        setMeta({ page: data.page || 1, totalPages: data.totalPages || 1, total: data.total || 0 });
-      } catch (err) {
-        toast.error(err.message || 'Failed to load game history');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [status, search]
-  );
+  const [loadError, setLoadError] = useState('');
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
-    const timer = setTimeout(() => loadGames(1), 220);
-    return () => clearTimeout(timer);
-  }, [loadGames]);
+    let current = true;
+    setLoading(true);
+    setLoadError('');
+    const timer = setTimeout(async () => {
+      try {
+        const data = await gameService.list({
+          page, limit: 15, sort: '-createdAt',
+          ...(status && { status }),
+          ...(search.trim() && { search: search.trim() })
+        });
+        if (current) {
+          setGames(data.items || []);
+          setMeta({ totalPages: data.totalPages || 1, total: data.total || 0 });
+        }
+      } catch {
+        if (current) setLoadError('Game history could not load.');
+      } finally {
+        if (current) setLoading(false);
+      }
+    }, 220);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [page, status, search, retry]);
 
-  const badgeTone = gameStatus => {
-    if (gameStatus === 'ACTIVE') return 'emerald';
-    if (gameStatus === 'ENDED') return 'violet';
-    return 'amber';
+  const clearFilters = () => {
+    setStatus('');
+    setSearch('');
+    setPage(1);
   };
 
+  const filtering = Boolean(status || search.trim());
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-screen">
       <Navbar />
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-8 sm:px-6">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="font-display text-3xl font-bold text-white">Game History</h1>
-            <p className="text-sm text-slate-300">
-              Resume active lobbies or open analytics reports for completed sessions.
-            </p>
+      <main className="arcade-workspace mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+        <header className="arcade-history-hero">
+          <div className="arcade-heading">
+            <h1>Game <em>History</em></h1>
+            <p>Pick up a live game or revisit the results from a completed session.</p>
+            <Link className="arcade-text-link" to="/host/quizzes">Back to My Quizzes <ArrowRight size={16} aria-hidden="true" /></Link>
           </div>
-          <Link to="/host/quizzes">
-            <Button variant="secondary">Back to My Quizzes</Button>
-          </Link>
-        </div>
-
-        <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by quiz title..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-400 outline-none focus:border-violet-400"
-            />
+          <div className="arcade-history-art" aria-hidden="true">
+            <span className="arcade-history-ticket arcade-history-ticket-back"><Flag size={36} /></span>
+            <span className="arcade-history-ticket arcade-history-ticket-front"><History size={46} /></span>
           </div>
-          <select
-            value={status}
-            onChange={e => setStatus(e.target.value)}
-            className="rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 px-3.5 py-2.5 text-sm text-white outline-none"
-          >
-            <option value="">All statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="ENDED">Ended</option>
-            <option value="INTERRUPTED">Interrupted</option>
-          </select>
-        </Card>
+        </header>
 
-        {loading ? (
-          <Spinner label="Loading game sessions..." size="lg" />
-        ) : games.length === 0 ? (
-          <Card className="py-14 text-center space-y-3">
-            <History className="mx-auto h-12 w-12 text-violet-300" />
-            <h2 className="font-display text-xl font-bold text-white">No games recorded</h2>
-            <p className="text-sm text-slate-300">Launch a quiz from My Quizzes to start a game.</p>
-          </Card>
-        ) : (
-          <Card className="overflow-x-auto p-0">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-white/10 text-xs uppercase tracking-wider text-slate-400">
-                <tr>
-                  <th className="px-5 py-3.5">Quiz</th>
-                  <th className="px-5 py-3.5">PIN</th>
-                  <th className="px-5 py-3.5">Status</th>
-                  <th className="px-5 py-3.5">Created</th>
-                  <th className="px-5 py-3.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/10">
-                {games.map(g => (
-                  <tr key={g._id} className="hover:bg-white/5">
-                    <td className="px-5 py-4 font-semibold text-white">{g.title}</td>
-                    <td className="px-5 py-4 font-display tracking-widest text-violet-200">
-                      {g.pin}
-                    </td>
-                    <td className="px-5 py-4">
-                      <Badge tone={badgeTone(g.status)}>{g.status}</Badge>
-                    </td>
-                    <td className="px-5 py-4 text-slate-300">
-                      {g.createdAt ? new Date(g.createdAt).toLocaleString() : '—'}
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      {g.status === 'ACTIVE' ? (
-                        <Link to={`/host/game/${g._id}`}>
-                          <Button size="sm">
-                            <PlayCircle className="h-4 w-4" /> Resume
-                          </Button>
-                        </Link>
-                      ) : g.status === 'ENDED' ? (
-                        <Link to={`/host/reports/${g._id}`}>
-                          <Button size="sm" variant="secondary">
-                            <BarChart3 className="h-4 w-4" /> Report
-                          </Button>
-                        </Link>
-                      ) : (
-                        <span className="text-xs text-slate-400">Interrupted</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-        )}
-
-        {meta.totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={meta.page <= 1}
-              onClick={() => loadGames(meta.page - 1)}
-            >
-              Previous
-            </Button>
-            <span className="text-sm text-slate-300">
-              Page {meta.page} of {meta.totalPages}
-            </span>
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={meta.page >= meta.totalPages}
-              onClick={() => loadGames(meta.page + 1)}
-            >
-              Next
-            </Button>
+        <section className="arcade-collection" aria-labelledby="game-sessions-heading">
+          <div className="arcade-section-heading">
+            <h2 id="game-sessions-heading"><Ticket size={24} aria-hidden="true" /> Sessions</h2>
+            {!loading && !loadError && <span>{meta.total} {meta.total === 1 ? 'game' : 'games'}</span>}
           </div>
-        )}
+          <div className="arcade-filters arcade-history-filters">
+            <div className="arcade-status-filters" role="group" aria-label="Filter games by status">
+              {statuses.map(filter => (
+                <button type="button" key={filter.value} aria-pressed={filter.value === status} onClick={() => {
+                  setStatus(filter.value);
+                  setPage(1);
+                }}>
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+            <label className="arcade-search">
+              <Search size={17} aria-hidden="true" />
+              <span className="sr-only">Search by quiz title</span>
+              <input type="search" placeholder="Search by quiz title…" value={search} onChange={event => {
+                setSearch(event.target.value);
+                setPage(1);
+              }} />
+            </label>
+          </div>
+          {loading ? <Spinner label="Loading game history…" /> : loadError || games.length === 0 ? (
+            <div className="arcade-empty">
+              <History size={30} aria-hidden="true" />
+              <h3>{loadError || (filtering ? 'No games match these filters' : 'No games recorded')}</h3>
+              {!loadError && <p>{filtering ? 'Try a different title or game status.' : 'Launch a quiz from My Quizzes to start a game.'}</p>}
+              {loadError ? <Button variant="secondary" onClick={() => setRetry(retry + 1)}>Try again</Button>
+                : filtering && <Button variant="secondary" onClick={clearFilters}>Clear filters</Button>}
+            </div>
+          ) : (
+            <ul className="arcade-sessions" aria-label="Game sessions">
+              {games.map((game, index) => <SessionTicket key={game._id} game={game} index={index} />)}
+            </ul>
+          )}
+          {!loading && !loadError && meta.totalPages > 1 && (
+            <nav className="arcade-pagination" aria-label="Game history pages">
+              <Button size="sm" variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+              <span>Page {page} of {meta.totalPages}</span>
+              <Button size="sm" variant="secondary" disabled={page >= meta.totalPages} onClick={() => setPage(page + 1)}>Next</Button>
+            </nav>
+          )}
+        </section>
       </main>
     </div>
   );

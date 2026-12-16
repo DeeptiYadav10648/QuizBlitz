@@ -32,6 +32,10 @@ import RevealChart from '../../components/game/RevealChart.jsx';
 import Leaderboard from '../../components/game/Leaderboard.jsx';
 import Podium from '../../components/game/Podium.jsx';
 import ArenaScene from '../../components/game/ArenaScene.jsx';
+import PlayerBadge from '../../components/game/PlayerBadge.jsx';
+import LiveEffects from '../../components/game/LiveEffects.jsx';
+import '../../components/game/LiveRoom.css';
+import ArcadeMascot from '../../components/game/ArcadeMascot.jsx';
 import RoundResponses from '../../components/game/RoundResponses.jsx';
 
 export default function HostGame() {
@@ -61,6 +65,7 @@ export default function HostGame() {
   const [renameTarget, setRenameTarget] = useState(null);
   const [renameValue, setRenameValue] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
+  const [savingReport, setSavingReport] = useState(false);
 
   const applySnapshot = useCallback(snap => {
     if (!snap) return;
@@ -271,7 +276,12 @@ export default function HostGame() {
       }
       return result;
     } catch (err) {
-      toast.error(err.code || err.message || 'Command failed');
+      const messages = {
+        RATE_LIMITED: 'The controls are updating. Try again in a moment.',
+        STALE_STATE: 'The game has moved on. Check the current round and try again.',
+        DISCONNECTED: 'Connection lost. Reconnect before sending another command.'
+      };
+      toast.error(messages[err.code] || err.message || 'Could not complete that action.');
       return null;
     }
   };
@@ -291,10 +301,19 @@ export default function HostGame() {
     }
   };
 
+  const finishAndOpenReport = async () => {
+    setSavingReport(true);
+    try {
+      if (await runCommand('host:next')) navigate(`/host/reports/${gameId}`);
+    } finally {
+      setSavingReport(false);
+    }
+  };
+
   return (
     <div className="arena-stage min-h-screen flex flex-col">
       {/* Projector Top Control Bar */}
-      <header className="border-b border-white/10 bg-[#09061E]/90 px-4 py-3 backdrop-blur-xl sm:px-6">
+      <header className="arena-navbar border-b border-white/10 px-4 py-3 sm:px-6">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-4">
             <Logo to="/host/quizzes" size="sm" />
@@ -308,7 +327,7 @@ export default function HostGame() {
                 connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-rose-500/20 text-rose-300'
               }`}
             >
-              {connected ? 'Live' : 'Reconnecting...'}
+              {state.phase === 'ENDED' ? 'Ended' : connected ? 'Live' : 'Reconnecting...'}
             </span>
           </div>
 
@@ -363,9 +382,9 @@ export default function HostGame() {
             )}
 
             {['REVEAL', 'LEADERBOARD', 'PODIUM'].includes(state.phase) && (
-              <Button size="sm" onClick={() => runCommand('host:next')}>
+              <Button size="sm" loading={savingReport} onClick={state.phase === 'PODIUM' ? finishAndOpenReport : () => runCommand('host:next')}>
                 <SkipForward className="h-4 w-4" />{' '}
-                {state.phase === 'PODIUM' ? 'Finish & Save Report' : 'Next'}
+                {state.phase === 'PODIUM' ? (savingReport ? 'Saving report…' : 'Finish & Save Report') : 'Next'}
               </Button>
             )}
 
@@ -383,51 +402,55 @@ export default function HostGame() {
         {authError ? (
           <Card className="mx-auto max-w-md space-y-4 p-7 text-center">
             <p className="text-base font-semibold text-rose-300">{authError}</p>
-            <Link to="/host/quizzes">
-              <Button className="w-full">Back to My Quizzes</Button>
+            <Link to="/host/quizzes" className="arena-btn-primary inline-flex w-full justify-center px-4 py-2.5 font-semibold">
+              Back to My Quizzes
             </Link>
           </Card>
         ) : state.phase === 'CONNECTING' ? (
           <Spinner label="Authenticating host projector..." size="lg" />
         ) : state.phase === 'LOBBY' ? (
-          <div className="grid gap-6 lg:grid-cols-12 items-start">
-            <Card className="lg:col-span-5 flex flex-col items-center justify-center gap-5 p-7 text-center">
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+            <Card className="host-pin-ticket flex min-w-0 flex-col items-center justify-center gap-5 p-6 text-center lg:col-span-5">
               <div className="space-y-1">
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-300">
-                  Join at {window.location.host}
-                </p>
-                <p className="arena-pin font-display text-5xl font-extrabold tracking-wider text-white sm:text-7xl lg:text-[100px]">
+                <h1 className="font-display text-2xl font-bold">Join the game</h1>
+                <p className="arena-pin font-display font-extrabold">
                   {state.pin ? `${state.pin.slice(0, 3)} ${state.pin.slice(3)}` : '------'}
                 </p>
               </div>
               {state.pin && <GameQRCode pin={state.pin} size={180} />}
+              <p className="break-all text-sm font-semibold">Enter the PIN at {window.location.host}</p>
               {state.locked && (
-                <p className="rounded-full bg-amber-500/20 border border-amber-400/30 px-4 py-1 text-xs font-bold text-amber-200">
+                <p className="host-pin-lock rounded-full border px-4 py-1 text-xs font-bold">
                   Lobby Locked — Reconnects Only
                 </p>
               )}
             </Card>
 
-            <Card className="lg:col-span-7 space-y-4 p-6">
-              <div className="flex items-center justify-between">
+            <Card className="host-roster host-live-roster live-stage min-w-0 space-y-4 p-5 lg:col-span-7 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="flex items-center gap-2 font-display text-2xl font-bold text-white">
                   <Users className="h-6 w-6 text-violet-300" /> Players ({state.players.length})
                 </h2>
-                <span className="text-xs text-slate-300">Click rename or kick if needed</span>
+                <span className="live-connected-count" role="status">{state.players.filter(player => player.connected).length} connected</span>
               </div>
 
               {state.players.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-white/15 py-14 text-center text-sm text-slate-300">
-                  Waiting for players to scan the QR code or enter the PIN...
+                <div className="host-waiting rounded-xl border border-dashed border-white/15 bg-white/5 px-4 py-5">
+                  <ArcadeMascot interactive />
+                  <div role="status">
+                    <p className="font-display text-xl font-bold">Waiting for players</p>
+                    <p className="mt-1 text-sm text-slate-300">Share the PIN or ask players to scan the QR code.</p>
+                  </div>
                 </div>
               ) : (
                 <div className="grid max-h-[55vh] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
                   {state.players.map(p => (
                     <div
                       key={p.playerId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2.5"
+                      className="lobby-player flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2.5"
                     >
                       <div className="flex items-center gap-2 min-w-0">
+                        <PlayerBadge nickname={p.nickname} avatar={p.avatar} />
                         <span
                           className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                             p.connected ? 'bg-emerald-400' : 'bg-slate-500'
@@ -460,6 +483,7 @@ export default function HostGame() {
                   ))}
                 </div>
               )}
+              <LiveEffects variant="join" />
             </Card>
           </div>
         ) : state.phase === 'QUESTION' && state.question ? (
@@ -491,7 +515,7 @@ export default function HostGame() {
               </div>
             )}
 
-            <Card className="arena-question-card p-8 text-center space-y-5">
+            <Card className="arena-question-card live-stage live-question p-8 text-center space-y-5">
               <h1 className="font-display text-3xl font-bold leading-tight text-white sm:text-5xl">
                 {state.question.text}
               </h1>
@@ -502,6 +526,7 @@ export default function HostGame() {
                   className="mx-auto max-h-72 rounded-2xl object-contain bg-black/30"
                 />
               )}
+              <LiveEffects variant="question" />
             </Card>
 
             {state.question.type === 'TYPE_ANSWER' ? (
@@ -515,7 +540,7 @@ export default function HostGame() {
                   return (
                     <div
                       key={opt.id}
-                      style={{ backgroundColor: theme.color }}
+                      style={{ backgroundColor: theme.color, color: theme.ink }}
                       className="flex items-center gap-4 rounded-2xl px-6 py-5 text-white shadow-xl"
                     >
                       <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-black/20 text-3xl">
@@ -530,13 +555,14 @@ export default function HostGame() {
           </div>
         ) : state.phase === 'REVEAL' ? (
           <div className="space-y-6">
-            <Card className="p-6 text-center">
+            <Card className="live-stage live-reveal p-6 text-center">
               <p className="text-xs font-bold uppercase tracking-widest text-violet-300">
                 Round Reveal
               </p>
               <h2 className="mt-1 font-display text-2xl font-bold text-white sm:text-3xl">
                 {state.question?.text}
               </h2>
+              <LiveEffects variant="partial" />
             </Card>
             <RevealChart question={state.question} reveal={state.reveal} />
             <RoundResponses round={state.roundResponses} />
@@ -548,24 +574,22 @@ export default function HostGame() {
           </div>
         ) : (
           <div className="mx-auto w-full max-w-3xl space-y-6">
-            <Podium topPlayers={state.top} />
+            <Podium topPlayers={state.top} celebrate={state.phase === 'PODIUM'} />
             <div className="flex flex-wrap items-center justify-center gap-4">
               {state.phase === 'ENDED' ? (
-                <Link to={`/host/reports/${gameId}`}>
-                  <Button size="lg">
-                    <BarChart3 className="h-5 w-5" /> View Full Report & Export CSV
-                  </Button>
+                <Link to={`/host/reports/${gameId}`} className="arena-btn-primary inline-flex items-center gap-2 px-5 py-3 font-bold">
+                  <BarChart3 className="h-5 w-5" aria-hidden="true" /> View Game Report
                 </Link>
               ) : (
-                <Button size="lg" onClick={() => runCommand('host:next')}>
-                  Save Results & Open Report
+                <Button size="lg" loading={savingReport} onClick={finishAndOpenReport}>
+                  {savingReport ? 'Saving report…' : 'Save Results & Open Report'}
                 </Button>
               )}
-              <Link to="/host/quizzes">
-                <Button size="lg" variant="secondary">
+              {state.phase === 'ENDED' && (
+                <Link to="/host/quizzes" className="paper-link-button inline-flex items-center px-5 py-3 font-semibold">
                   Back to My Quizzes
-                </Button>
-              </Link>
+                </Link>
+              )}
             </div>
           </div>
         )}
@@ -597,10 +621,12 @@ export default function HostGame() {
 
       <Modal open={confirmEnd} onClose={() => setConfirmEnd(false)} title="End Live Game?">
         <div className="space-y-4">
-          <p className="text-sm text-slate-300">
-            Ending now will finalize player rankings, persist completed rounds, and close the PIN
-            for everyone.
-          </p>
+          <div className="flex items-start gap-3 rounded-lg border border-rose-400/40 bg-rose-500/10 p-3">
+            <Square className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" aria-hidden="true" />
+            <p className="text-sm text-slate-300">
+              The PIN will close for everyone. Completed rounds and scores will be saved in the game report.
+            </p>
+          </div>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setConfirmEnd(false)}>
               Cancel

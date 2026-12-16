@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ImagePlus, Play, Save, Sparkles } from 'lucide-react';
+import { ArrowLeft, ImagePlus, Play, Save, Sparkles, Zap } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../hooks/useAuth.js';
 import { quizService } from '../../services/quizService.js';
@@ -9,9 +9,13 @@ import Navbar from '../../components/common/Navbar.jsx';
 import Card from '../../components/common/Card.jsx';
 import Button from '../../components/common/Button.jsx';
 import Spinner from '../../components/common/Spinner.jsx';
+import Modal from '../../components/common/Modal.jsx';
+import ArcadeMascot from '../../components/game/ArcadeMascot.jsx';
 import QuestionList from '../../components/builder/QuestionList.jsx';
 import QuestionEditor from '../../components/builder/QuestionEditor.jsx';
 import AIGenerateDrawer from '../../components/builder/AIGenerateDrawer.jsx';
+import QuestionPlaytest from './QuestionPlaytest.jsx';
+import './HostEditorial.css';
 
 function makeUid() {
   return `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -140,12 +144,16 @@ export default function QuizBuilder() {
   const [etag, setEtag] = useState(null);
   const [loading, setLoading] = useState(!isNew);
   const [saving, setSaving] = useState(false);
+  const [showValidation, setShowValidation] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  const [playtestOpen, setPlaytestOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const dirtyRef = useRef(false);
   const changeVersion = useRef(0);
   const [recovery, setRecovery] = useState(null);
   const staleRevision = useRef(false);
+  const titleInput = useRef(null);
+  const editorPanel = useRef(null);
 
   useEffect(() => {
     dirtyRef.current = false;
@@ -237,15 +245,16 @@ export default function QuizBuilder() {
 
   const handleSave = useCallback(
     async ({ silent = false } = {}) => {
+      if (!silent) setShowValidation(true);
       if (!quiz.title.trim()) {
-        if (!silent) toast.error('Quiz title is required.');
+        if (!silent) titleInput.current?.focus();
         return null;
       }
       const firstErrIdx = validationErrors.findIndex(Boolean);
       if (firstErrIdx !== -1) {
         if (!silent) {
           setSelectedIndex(firstErrIdx);
-          toast.error(`Question ${firstErrIdx + 1}: ${validationErrors[firstErrIdx]}`);
+          editorPanel.current?.scrollIntoView({ block: 'nearest' });
         }
         return null;
       }
@@ -361,24 +370,24 @@ export default function QuizBuilder() {
     <div className="min-h-screen flex flex-col">
       <Navbar />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-5 px-4 py-6 sm:px-6">
-        {/* Top Builder Header */}
-        <Card className="space-y-4 p-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-7 sm:px-6 sm:py-9">
+        <header className="host-editorial-header">
+          <Link
               to="/host/quizzes"
               onClick={event => {
                 if (dirtyRef.current && !window.confirm('Leave the editor? Your local draft can be restored in this tab.')) {
                   event.preventDefault();
                 }
               }}
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-300 hover:text-white"
+              className="host-editorial-back"
             >
               <ArrowLeft className="h-4 w-4" /> My Quizzes
-            </Link>
-            <div className="flex flex-wrap items-center gap-2.5">
+          </Link>
+          <h1>{isNew ? 'Create a quiz' : 'Edit quiz'}</h1>
+          <div className="builder-toolbar">
+            <div className="builder-toolbar-group">
               <Button variant="secondary" size="sm" onClick={() => setAiOpen(true)}>
-                <Sparkles className="h-4 w-4 text-violet-300" /> Generate with AI
+                <Sparkles className="h-4 w-4" /> Generate with AI
               </Button>
               {recovery && (
                 <Button variant="secondary" size="sm" onClick={() => {
@@ -392,37 +401,66 @@ export default function QuizBuilder() {
               <Button variant="secondary" size="sm" onClick={saveRecovery}>
                 Save local draft
               </Button>
+            </div>
+            <div className="builder-toolbar-group">
               <Button variant="secondary" size="sm" loading={saving} onClick={() => handleSave()}>
-                <Save className="h-4 w-4" /> Save
+                <Save className="h-4 w-4" /> Save quiz
               </Button>
-              <Button size="sm" onClick={handleLaunchNow}>
+              <Button size="sm" disabled={saving} onClick={handleLaunchNow}>
                 <Play className="h-4 w-4" /> Host Live
               </Button>
             </div>
           </div>
+        </header>
 
-          <div className="grid gap-3 md:grid-cols-12">
-            <div className="md:col-span-5">
+        <section className="builder-studio" aria-labelledby="builder-studio-title">
+          <div className="builder-studio-copy">
+            <span className="builder-studio-mark"><Zap size={22} aria-hidden="true" /></span>
+            <div>
+              <h2 id="builder-studio-title">Take it for a spin</h2>
+              <p>Try the selected question the way a player would.</p>
+            </div>
+          </div>
+          <ArcadeMascot className="builder-studio-mascot" />
+          <Button className="builder-studio-launch" size="sm" onClick={() => setPlaytestOpen(true)} disabled={!currentQuestion}>
+            <Play size={16} aria-hidden="true" /> Playtest question
+          </Button>
+        </section>
+
+        <Card className="builder-details space-y-4 p-4 sm:p-5">
+          <h2 className="builder-panel-heading">Quiz details</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-12">
+            <label className="builder-field lg:col-span-5">
+              <span>Quiz title</span>
               <input
+                ref={titleInput}
                 type="text"
+                required
+                aria-invalid={showValidation && !quiz.title.trim() ? true : undefined}
+                aria-describedby={showValidation && !quiz.title.trim() ? 'builder-title-error' : undefined}
                 maxLength={120}
-                placeholder="Quiz title (required)..."
+                placeholder="e.g. The space round"
                 value={quiz.title}
                 onChange={e => updateQuiz({ title: e.target.value })}
                 className="w-full rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 px-4 py-2.5 font-display text-lg font-bold text-white placeholder-slate-400 outline-none focus:border-violet-400"
               />
-            </div>
-            <div className="md:col-span-3">
+              {showValidation && !quiz.title.trim() && (
+                <small id="builder-title-error" role="alert" className="text-rose-400">Quiz title is required.</small>
+              )}
+            </label>
+            <label className="builder-field lg:col-span-3">
+              <span>Subject <span className="builder-optional">(optional)</span></span>
               <input
                 type="text"
                 maxLength={80}
-                placeholder="Subject (e.g. Science, OS)"
+                placeholder="e.g. Science"
                 value={quiz.subject}
                 onChange={e => updateQuiz({ subject: e.target.value })}
                 className="w-full rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 px-4 py-2.5 text-sm text-white placeholder-slate-400 outline-none focus:border-violet-400"
               />
-            </div>
-            <div className="md:col-span-2">
+            </label>
+            <label className="builder-field lg:col-span-2">
+              <span>Visibility</span>
               <select
                 value={quiz.visibility}
                 onChange={e => updateQuiz({ visibility: e.target.value })}
@@ -431,34 +469,39 @@ export default function QuizBuilder() {
                 <option value="PRIVATE">Private</option>
                 <option value="PUBLIC">Public</option>
               </select>
-            </div>
-            <div className="md:col-span-2">
-              <label className="flex h-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/15">
-                <ImagePlus className="h-4 w-4" />
-                {uploadingCover ? 'Uploading...' : 'Cover'}
+            </label>
+            <div className="builder-field lg:col-span-2">
+              <span>Cover <span className="builder-optional">(optional)</span></span>
+              <label className="builder-file">
+                <ImagePlus className="h-4 w-4" aria-hidden="true" />
+                {uploadingCover ? 'Uploading…' : quiz.coverUrl ? 'Change cover' : 'Upload cover'}
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
+                  className="sr-only"
+                  disabled={uploadingCover}
                   onChange={handleCoverUpload}
                 />
               </label>
             </div>
           </div>
 
-          <input
-            type="text"
-            maxLength={500}
-            placeholder="Short description for students or public library..."
-            value={quiz.description}
-            onChange={e => updateQuiz({ description: e.target.value })}
-            className="w-full rounded-xl border border-white/10 bg-[#0F0A2D]/70 px-4 py-2 text-xs text-slate-200 placeholder-slate-400 outline-none focus:border-violet-400"
-          />
+          <label className="builder-field">
+            <span>Description <span className="builder-optional">(optional)</span></span>
+            <input
+              type="text"
+              maxLength={500}
+              placeholder="What is this quiz about?"
+              value={quiz.description}
+              onChange={e => updateQuiz({ description: e.target.value })}
+              className="w-full rounded-xl border border-white/10 bg-[#0F0A2D]/70 px-4 py-2 text-sm text-slate-200 placeholder-slate-400 outline-none focus:border-violet-400"
+            />
+          </label>
         </Card>
 
         {/* 3-pane Builder */}
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="lg:col-span-3">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-3">
             <QuestionList
               questions={quiz.questions}
               selectedIndex={selectedIndex}
@@ -500,10 +543,11 @@ export default function QuizBuilder() {
             />
           </div>
 
-          <div className="lg:col-span-6">
+          <div ref={editorPanel} className="min-w-0 scroll-mt-24 lg:col-span-6">
             <QuestionEditor
               question={currentQuestion}
-              validationError={validationErrors[selectedIndex]}
+              questionNumber={selectedIndex + 1}
+              validationError={showValidation ? validationErrors[selectedIndex] : undefined}
               onChange={updated =>
                 updateQuiz(prev => ({
                   ...prev,
@@ -513,18 +557,19 @@ export default function QuizBuilder() {
             />
           </div>
 
-          <div className="lg:col-span-3">
+          <div className="min-w-0 lg:col-span-3">
             {currentQuestion && (
               <Card className="space-y-4 p-4">
-                <h2 className="font-display text-sm font-bold uppercase tracking-wider text-slate-200">
+                <h2 className="builder-panel-heading">
                   Question Settings
                 </h2>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
+                  <label htmlFor="builder-type" className="block text-xs font-semibold text-slate-300">
                     Question Type
                   </label>
                   <select
+                    id="builder-type"
                     value={currentQuestion.type}
                     onChange={e => handleTypeChange(e.target.value)}
                     className="w-full rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 px-3 py-2 text-sm text-white outline-none"
@@ -538,10 +583,11 @@ export default function QuizBuilder() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">
+                  <label htmlFor="builder-time" className="block text-xs font-semibold text-slate-300">
                     Time Limit ({currentQuestion.timeLimitSec}s)
                   </label>
                   <select
+                    id="builder-time"
                     value={currentQuestion.timeLimitSec}
                     onChange={e =>
                       updateQuiz(prev => ({
@@ -562,13 +608,14 @@ export default function QuizBuilder() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-semibold text-slate-300">Points</label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <p id="builder-points" className="text-xs font-semibold text-slate-300">Points</p>
+                  <div className="grid grid-cols-3 gap-2" role="group" aria-labelledby="builder-points">
                     {[0, 1, 2].map(mult => (
                       <button
                         key={mult}
                         type="button"
                         disabled={currentQuestion.type === 'POLL' && mult !== 0}
+                        aria-pressed={currentQuestion.pointsMultiplier === mult}
                         onClick={() =>
                           updateQuiz(prev => ({
                             ...prev,
@@ -577,13 +624,9 @@ export default function QuizBuilder() {
                             )
                           }))
                         }
-                        className={`rounded-xl border py-2 text-xs font-bold transition ${
-                          currentQuestion.pointsMultiplier === mult
-                            ? 'border-violet-400 bg-violet-500/30 text-white'
-                            : 'border-white/10 bg-white/5 text-slate-300'
-                        } disabled:opacity-40`}
+                        className="builder-point disabled:opacity-40"
                       >
-                        {mult === 0 ? '0x' : mult === 1 ? '1x' : '2x'}
+                        {mult}×
                       </button>
                     ))}
                   </div>
@@ -593,6 +636,10 @@ export default function QuizBuilder() {
           </div>
         </div>
       </main>
+
+      <Modal open={playtestOpen} onClose={() => setPlaytestOpen(false)} title="Playtest question" maxWidth="max-w-2xl">
+        {playtestOpen && currentQuestion && <QuestionPlaytest question={currentQuestion} validationError={validationErrors[selectedIndex]} />}
+      </Modal>
 
       <AIGenerateDrawer
         open={aiOpen}
