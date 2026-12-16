@@ -7,9 +7,9 @@ export function getTheme() {
   if (requested === 'classic' || requested === 'arcade') return requested;
 
   try {
-    return localStorage.getItem(storageKey) === 'arcade' ? 'arcade' : 'classic';
+    return localStorage.getItem(storageKey) === 'classic' ? 'classic' : 'arcade';
   } catch {
-    return 'classic';
+    return 'arcade';
   }
 }
 
