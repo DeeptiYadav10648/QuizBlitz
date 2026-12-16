@@ -46,6 +46,7 @@ export default function Play() {
     streak: 0,
     paused: false,
     pausedRemainingMs: null,
+    projectorOnly: true,
     question: null,
     submitted: false,
     result: null,
@@ -79,6 +80,8 @@ export default function Play() {
       paused: Boolean(snap.paused),
       pausedRemainingMs:
         typeof snap.remainingMs === 'number' && snap.paused ? snap.remainingMs : null,
+      projectorOnly:
+        typeof snap.projectorOnly === 'boolean' ? snap.projectorOnly : prev.projectorOnly,
       question: snap.question ?? (snap.phase === 'QUESTION' ? prev.question : null),
       submitted: Boolean(snap.submitted),
       result: snap.result ?? (snap.phase === 'QUESTION' ? null : prev.result),
@@ -145,6 +148,8 @@ export default function Play() {
           currentIndex: state.currentIndex ?? prev.currentIndex,
           stateVersion: state.stateVersion ?? prev.stateVersion,
           paused: Boolean(state.paused),
+          projectorOnly:
+            typeof state.projectorOnly === 'boolean' ? state.projectorOnly : prev.projectorOnly,
           serverOffsetMs:
             typeof state.serverTime === 'number'
               ? state.serverTime - Date.now()
@@ -156,7 +161,9 @@ export default function Play() {
           phase: state.phase ?? prev.phase,
           currentIndex: state.currentIndex ?? prev.currentIndex,
           stateVersion: state.stateVersion ?? prev.stateVersion,
-          paused: Boolean(state.paused)
+          paused: Boolean(state.paused),
+          projectorOnly:
+            typeof state.projectorOnly === 'boolean' ? state.projectorOnly : prev.projectorOnly
         }));
       }
     };
@@ -490,7 +497,11 @@ export default function Play() {
             )}
             <div className="lobby-ticket-footer">
               <span className="lobby-pin">PIN {session.pin}</span>
-              <span role="status">Waiting for the host to start.</span>
+              <span role="status">
+                {gameState.projectorOnly
+                  ? 'Waiting for the host · Questions on host screen'
+                  : 'Waiting for the host · Questions on your device'}
+              </span>
             </div>
             <LiveEffects variant="join" />
           </div>

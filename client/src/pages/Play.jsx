@@ -44,6 +44,7 @@ export default function Play() {
     streak: 0,
     paused: false,
     pausedRemainingMs: null,
+    projectorOnly: true,
     question: null,
     submitted: false,
     result: null,
@@ -75,6 +76,8 @@ export default function Play() {
       paused: Boolean(snap.paused),
       pausedRemainingMs:
         typeof snap.remainingMs === 'number' && snap.paused ? snap.remainingMs : null,
+      projectorOnly:
+        typeof snap.projectorOnly === 'boolean' ? snap.projectorOnly : prev.projectorOnly,
       question: snap.question ?? (snap.phase === 'QUESTION' ? prev.question : null),
       submitted: Boolean(snap.submitted),
       result: snap.result ?? (snap.phase === 'QUESTION' ? null : prev.result),
@@ -139,6 +142,8 @@ export default function Play() {
           currentIndex: state.currentIndex ?? prev.currentIndex,
           stateVersion: state.stateVersion ?? prev.stateVersion,
           paused: Boolean(state.paused),
+          projectorOnly:
+            typeof state.projectorOnly === 'boolean' ? state.projectorOnly : prev.projectorOnly,
           serverOffsetMs:
             typeof state.serverTime === 'number'
               ? state.serverTime - Date.now()
@@ -150,7 +155,9 @@ export default function Play() {
           phase: state.phase ?? prev.phase,
           currentIndex: state.currentIndex ?? prev.currentIndex,
           stateVersion: state.stateVersion ?? prev.stateVersion,
-          paused: Boolean(state.paused)
+          paused: Boolean(state.paused),
+          projectorOnly:
+            typeof state.projectorOnly === 'boolean' ? state.projectorOnly : prev.projectorOnly
         }));
       }
     };
@@ -434,6 +441,11 @@ export default function Play() {
             <h1 className="font-display text-3xl font-extrabold text-white">{session.nickname}</h1>
             <p className="text-sm text-slate-300">
               See your nickname on the projector? Waiting for the host to start Game #{session.pin}.
+            </p>
+            <p className="text-xs font-medium text-violet-200">
+              {gameState.projectorOnly
+                ? 'Questions will appear on the host screen only.'
+                : 'Questions & answer choices will also show on your device.'}
             </p>
             <Spinner label="Waiting for Question 1..." />
           </Card>

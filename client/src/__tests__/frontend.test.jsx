@@ -4,12 +4,18 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import AnswerButton from '../components/game/AnswerButton.jsx';
 import TimerRing from '../components/game/TimerRing.jsx';
+import ProjectorModeToggle, {
+  getProjectorOnlyPreference,
+  setProjectorOnlyPreference
+} from '../components/game/ProjectorModeToggle.jsx';
 import Landing from '../pages/Landing.jsx';
 import Join from '../pages/Join.jsx';
 import Login from '../pages/Login.jsx';
 import Register from '../pages/Register.jsx';
+import Quizzes from '../pages/host/Quizzes.jsx';
 import { AuthContext } from '../contexts/AuthContext.jsx';
 import { gameService } from '../services/gameService.js';
+import { quizService } from '../services/quizService.js';
 
 function renderWithProviders(ui, { initialEntries = ['/'] } = {}) {
   const authValue = {
@@ -132,5 +138,49 @@ describe('QuizBlitz Frontend Components & Flows', () => {
     expect(screen.getByText(/name must be between 1 and 80 characters/i)).toBeInTheDocument();
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
+  });
+
+  it('toggles ProjectorModeToggle and launches quizzes with host-selected mode', async () => {
+    setProjectorOnlyPreference(true);
+    expect(getProjectorOnlyPreference()).toBe(true);
+
+    const listSpy = vi.spyOn(quizService, 'list').mockResolvedValue({
+      items: [{ _id: 'quiz-123', title: 'Solar Quiz', questionCount: 2, visibility: 'PRIVATE' }],
+      page: 1,
+      totalPages: 1,
+      total: 1
+    });
+    const launchSpy = vi.spyOn(gameService, 'launch').mockResolvedValue({ gameId: 'game-123', pin: '123456' });
+
+    try {
+      renderWithProviders(
+        <Routes>
+          <Route path="/host/quizzes" element={<Quizzes />} />
+          <Route path="/host/game/:gameId" element={<div>Host Room</div>} />
+        </Routes>,
+        { initialEntries: ['/host/quizzes'] }
+      );
+
+      const toggle = await screen.findByRole('switch', { name: /question display mode/i });
+      expect(toggle).toHaveAttribute('aria-checked', 'true');
+      fireEvent.click(toggle);
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+      expect(getProjectorOnlyPreference()).toBe(false);
+
+      fireEvent.click(await screen.findByRole('button', { name: /host live/i }));
+      expect(await screen.findByText('Host Room')).toBeInTheDocument();
+      expect(launchSpy).toHaveBeenCalledWith('quiz-123', expect.any(String), { projectorOnly: false });
+    } finally {
+      listSpy.mockRestore();
+      launchSpy.mockRestore();
+      setProjectorOnlyPreference(true);
+    }
+  });
+
+  it('ProjectorModeToggle calls onChange with toggled boolean', () => {
+    const onChange = vi.fn();
+    render(<ProjectorModeToggle value={true} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('switch'));
+    expect(onChange).toHaveBeenCalledWith(false);
   });
 });
