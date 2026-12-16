@@ -1,0 +1,94 @@
+.arcade-mascot {
+  --mascot-size: 6rem;
+  position: relative;
+  display: inline-grid;
+  width: var(--mascot-size);
+  height: var(--mascot-size);
+  place-items: center;
+  flex: none;
+  vertical-align: middle;
+  isolation: isolate;
+}
+.arcade-mascot-art { display: grid; width: 100%; height: 100%; place-items: center; transform-origin: 50% 85%; }
+.arcade-mascot-zip img { width: 100%; height: 100%; object-fit: contain; }
+.arcade-mascot--idle .arcade-mascot-art { animation: arcade-mascot-in .48s cubic-bezier(.15,.8,.25,1.23) both; }
+.arcade-mascot--cheer .arcade-mascot-art { animation: arcade-mascot-hop .6s cubic-bezier(.25,.65,.2,1) both; }
+.arcade-mascot--think .arcade-mascot-art { animation: arcade-mascot-think .55s ease both; }
+.arcade-mascot-action { cursor: pointer; border-radius: 24%; }
+.arcade-mascot-action:hover .arcade-mascot-art { filter: brightness(1.06); }
+.arcade-mascot-action:focus-visible { outline: 2px dashed currentColor; outline-offset: .2rem; }
+.arcade-mascot-five {
+  position: absolute;
+  top: 3%;
+  right: 2%;
+  font-size: 1.25rem;
+  color: #3a38e8;
+  text-shadow: 1px 1px #fffaf2;
+  pointer-events: none;
+  animation: arcade-high-five .72s ease-out both;
+}
+
+.arcade-mascot-pip { position: relative; }
+.arcade-mascot-pip::before {
+  position: absolute;
+  width: 92%;
+  height: 36%;
+  border: .12rem solid #171723;
+  border-radius: 50%;
+  background: #dbfb79;
+  transform: rotate(-22deg);
+  content: '';
+}
+.arcade-mascot-pip-face {
+  position: relative;
+  display: flex;
+  width: 62%;
+  height: 62%;
+  align-items: center;
+  justify-content: center;
+  gap: 15%;
+  border: .12rem solid #171723;
+  border-radius: 50%;
+  background: #ff9b8d;
+  box-shadow: 2px 3px #171723;
+  transform: rotate(-12deg);
+}
+.arcade-mascot-pip-face i {
+  width: 10%;
+  height: 19%;
+  border-radius: 50%;
+  background: #171723;
+}
+.arcade-mascot-pip-face::after {
+  position: absolute;
+  bottom: 21%;
+  width: 19%;
+  height: 10%;
+  border-bottom: .12rem solid #171723;
+  border-radius: 50%;
+  content: '';
+}
+
+@keyframes arcade-mascot-in {
+  from { opacity: 0; transform: translateY(8px) scale(.8) rotate(-9deg); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes arcade-mascot-hop {
+  0%, 100% { transform: none; }
+  18% { transform: scale(1.09,.86); }
+  46% { transform: translateY(-16%) scale(.94,1.12) rotate(-13deg); }
+  72% { transform: scale(1.05,.92) rotate(5deg); }
+}
+@keyframes arcade-mascot-think {
+  0%,100% { transform: none; }
+  45% { transform: rotate(-12deg) scale(.96,1.03); }
+}
+@keyframes arcade-high-five {
+  0% { transform: translate(-5px,9px) scale(.4); opacity: 0; }
+  23% { transform: scale(1.35); opacity: 1; }
+  100% { transform: translate(12px,-13px) scale(.92); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arcade-mascot .arcade-mascot-art, .arcade-mascot-five { animation: none; }
+}

@@ -1,3 +1,4 @@
+import { ThemePicker } from '../../themes/ThemePicker.jsx';
 import { useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { ChevronDown, History, LayoutGrid, Library, LogOut, Menu, Shield, X } from 'lucide-react';
@@ -99,6 +100,7 @@ export default function Navbar() {
 
         {/* Right actions */}
         <div className="hidden items-center gap-3 md:flex">
+          <ThemePicker />
           {!isAuthenticated ? (
             <>
               <Link to="/login">
@@ -124,6 +126,8 @@ export default function Navbar() {
             </div>
           )}
         </div>
+
+        <div className="md:hidden"><ThemePicker /></div>
 
         {/* Mobile menu button */}
         <button
