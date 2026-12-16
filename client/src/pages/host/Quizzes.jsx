@@ -20,6 +20,10 @@ import Button from '../../components/common/Button.jsx';
 import Badge from '../../components/common/Badge.jsx';
 import Modal from '../../components/common/Modal.jsx';
 import Spinner from '../../components/common/Spinner.jsx';
+import ProjectorModeToggle, {
+  getProjectorOnlyPreference,
+  setProjectorOnlyPreference
+} from '../../components/game/ProjectorModeToggle.jsx';
 
 export default function Quizzes() {
   const navigate = useNavigate();
@@ -31,6 +35,12 @@ export default function Quizzes() {
   const [launchingId, setLaunchingId] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [projectorOnly, setProjectorOnly] = useState(getProjectorOnlyPreference);
+
+  const handleProjectorToggle = next => {
+    setProjectorOnly(next);
+    setProjectorOnlyPreference(next);
+  };
 
   const loadQuizzes = useCallback(async (page = 1) => {
     setLoading(true);
@@ -61,7 +71,7 @@ export default function Quizzes() {
     setLaunchingId(quiz._id);
     try {
       const idempotencyKey = crypto.randomUUID();
-      const { gameId } = await gameService.launch(quiz._id, idempotencyKey);
+      const { gameId } = await gameService.launch(quiz._id, idempotencyKey, { projectorOnly });
       toast.success('Live game lobby created!');
       navigate(`/host/game/${gameId}`);
     } catch (err) {
@@ -136,7 +146,8 @@ export default function Quizzes() {
               className="w-full rounded-xl border border-violet-400/25 bg-[#0F0A2D]/90 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-400 outline-none focus:border-violet-400"
             />
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <ProjectorModeToggle value={projectorOnly} onChange={handleProjectorToggle} />
             <select
               value={sort}
               onChange={e => setSort(e.target.value)}

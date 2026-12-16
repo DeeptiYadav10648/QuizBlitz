@@ -26,28 +26,31 @@ export class GameService {
     this.config = config;
   }
 
-  launch(quiz, hostId, key) {
+  launch(quiz, hostId, key, options = {}) {
+    const resolvedProjectorOnly = typeof options.projectorOnly === 'boolean'
+      ? options.projectorOnly : Boolean(this.config.projectorOnly);
     const cacheKey = key && hostId + ':' + key;
-    if (!cacheKey) return this.reserveLaunch(quiz, hostId);
+    if (!cacheKey) return this.reserveLaunch(quiz, hostId, { projectorOnly: resolvedProjectorOnly });
     const existing = this.launches.get(cacheKey);
     if (existing) {
-      requireCondition(existing.quizId === quiz._id, 409, 'IDEMPOTENCY_CONFLICT');
+      requireCondition(existing.quizId === quiz._id && existing.projectorOnly === resolvedProjectorOnly,
+        409, 'IDEMPOTENCY_CONFLICT');
       return existing.operation;
     }
-    const operation = this.reserveLaunch(quiz, hostId);
-    this.launches.set(cacheKey, { quizId: quiz._id, operation });
+    const operation = this.reserveLaunch(quiz, hostId, { projectorOnly: resolvedProjectorOnly });
+    this.launches.set(cacheKey, { quizId: quiz._id, projectorOnly: resolvedProjectorOnly, operation });
     operation.catch(() => this.launches.delete(cacheKey));
     const cleanup = setTimeout(() => this.launches.delete(cacheKey), 3600000);
     cleanup.unref();
     return operation;
   }
 
-  async reserveLaunch(quiz, hostId) {
+  async reserveLaunch(quiz, hostId, options) {
     const active = this.activeByHost.get(hostId) ?? 0;
     requireCondition(active < 5, 409, 'TOO_MANY_ACTIVE_GAMES');
     this.activeByHost.set(hostId, active + 1);
     try {
-      return await this.create(quiz, hostId);
+      return await this.create(quiz, hostId, options);
     } catch (error) {
       this.releaseHostSlot(hostId);
       throw error;
@@ -60,14 +63,16 @@ export class GameService {
     else this.activeByHost.delete(hostId);
   }
 
-  async create(quiz, hostId) {
+  async create(quiz, hostId, options = {}) {
     requireCondition(quiz.questions.length, 409, 'QUIZ_EMPTY');
+    const projectorOnly = typeof options.projectorOnly === 'boolean'
+      ? options.projectorOnly : Boolean(this.config.projectorOnly);
     for (let attempt = 0; attempt < 20; attempt++) {
       const record = {
         _id: randomUUID(), hostId, quizId: quiz._id,
         pin: String(randomInt(100000, 1000000)), title: quiz.title,
         quizSnapshot: quiz.questions, status: 'ACTIVE', active: true, phase: 'LOBBY',
-        currentIndex: -1, lobbyLocked: false, createdAt: new Date()
+        currentIndex: -1, lobbyLocked: false, projectorOnly, createdAt: new Date()
       };
       try {
         await this.repository.create(record);
@@ -119,6 +124,8 @@ class LiveGame {
   constructor(record, repository, emit, config, onEnd) {
     Object.assign(this, { record, repository, emit, config, onEnd });
     this.id = record._id;
+    this.projectorOnly = typeof record.projectorOnly === 'boolean'
+      ? record.projectorOnly : Boolean(config.projectorOnly);
     this.idleTimer = setTimeout(() => this.expire('LOBBY_TIMEOUT'), 15 * 60 * 1000);
     this.idleTimer.unref();
   }
@@ -260,7 +267,8 @@ class LiveGame {
   snapshot(player) {
     const state = {
       gameId: this.id, pin: this.record.pin, phase: this.phase, currentIndex: this.index,
-      stateVersion: this.version, paused: this.paused, locked: this.locked, serverTime: gameNow()
+      stateVersion: this.version, paused: this.paused, locked: this.locked,
+      projectorOnly: this.projectorOnly, serverTime: gameNow()
     };
     if (this.phase === 'QUESTION') Object.assign(state, {
       question: this.questionView(Boolean(player)), remainingMs: this.paused ? this.remainingMs : Math.max(0, this.deadline - gameNow())
@@ -290,14 +298,16 @@ class LiveGame {
     this.phase = phase;
     this.version++;
     if (phase !== 'ENDED' && this.repository.phase) {
-      const metadata = { phase, currentIndex: this.index, lobbyLocked: this.locked };
+      const metadata = {
+        phase, currentIndex: this.index, lobbyLocked: this.locked, projectorOnly: this.projectorOnly
+      };
       if (phase === 'QUESTION' && this.index === 0) metadata.startedAt = new Date(this.releasedAt);
       this.phaseWrite = Promise.resolve(this.phaseWrite)
         .then(() => this.repository.phase(this.id, metadata))
         .catch(error => console.error('Game phase metadata update failed', this.id, error));
     }
     this.game('game:state', { phase, currentIndex: this.index, stateVersion: this.version, paused: this.paused,
-      locked: this.locked, serverTime: gameNow() });
+      locked: this.locked, projectorOnly: this.projectorOnly, serverTime: gameNow() });
   }
 
   start() {
@@ -333,13 +343,20 @@ class LiveGame {
     this.setPhase(this.phase);
   }
 
+  setProjectorOnly(projectorOnly) {
+    requireCondition(this.phase === 'LOBBY', 409, 'INVALID_PHASE');
+    this.projectorOnly = Boolean(projectorOnly);
+    this.record.projectorOnly = this.projectorOnly;
+    this.setPhase(this.phase);
+  }
+
   questionView(forPlayer = false) {
     const view = {
       ...publicQuestion(this.record.quizSnapshot[this.index]), index: this.index,
       total: this.record.quizSnapshot.length, releasedAt: this.releasedAt, deadlineAt: this.deadline,
       stateVersion: this.version
     };
-    if (!forPlayer || !this.config.projectorOnly) return view;
+    if (!forPlayer || !this.projectorOnly) return view;
     return {
       index: view.index, total: view.total, type: view.type, timeLimitSec: view.timeLimitSec,
       releasedAt: view.releasedAt, deadlineAt: view.deadlineAt, stateVersion: view.stateVersion,
@@ -358,7 +375,7 @@ class LiveGame {
     this.deadline = this.releasedAt + 1000 * this.record.quizSnapshot[this.index].timeLimitSec;
     this.scheduleReveal();
     this.setPhase('QUESTION');
-    if (this.config.projectorOnly) {
+    if (this.projectorOnly) {
       this.host('question:show', this.questionView());
       this.emit(rooms.players(this.id), 'question:show', this.questionView(true));
     } else {
@@ -375,7 +392,7 @@ class LiveGame {
     requireCondition(!player.kicked, 403, 'KICKED');
     requireCondition(answer.questionIndex === this.index, 409, 'STALE_QUESTION');
     const q = this.record.quizSnapshot[this.index];
-    const ids = (answer.optionIds ?? []).map(id => this.config.projectorOnly
+    const ids = (answer.optionIds ?? []).map(id => this.projectorOnly
       ? (/^[1-4]$/.test(id) ? q.options[Number(id) - 1]?.id : undefined)
       : id);
     const saved = player.answers.get(this.index);

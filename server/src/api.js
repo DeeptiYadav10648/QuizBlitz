@@ -213,9 +213,13 @@ export function createApi({ db, games, auth, io, config, ready }) {
     success(res, await regenerateDraft(db, req.user._id, req.params.id, req.body ?? {}, config)));
 
   api.post('/games', host, async (req, res) => {
-    const item = await ownQuiz(req, id.parse(req.body?.quizId));
+    const { quizId, projectorOnly } = z.object({
+      quizId: id,
+      projectorOnly: z.boolean().optional()
+    }).parse(req.body ?? {});
+    const item = await ownQuiz(req, quizId);
     const key = z.string().min(1).max(128).optional().parse(req.get('idempotency-key'));
-    success(res, await games.launch(item, req.user._id, key), 201);
+    success(res, await games.launch(item, req.user._id, key, { projectorOnly }), 201);
   });
   api.post('/games/:pin/join', joinLimit, async (req, res) => {
     const game = games.byPin(pin.parse(req.params.pin));

@@ -1,9 +1,13 @@
 import { api, unwrap } from './api.js';
 
 export const gameService = {
-  async launch(quizId, idempotencyKey) {
+  async launch(quizId, idempotencyKey, options = {}) {
     const headers = idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {};
-    return unwrap(await api.post('/games', { quizId }, { headers }));
+    const payload = {
+      quizId,
+      ...(typeof options.projectorOnly === 'boolean' ? { projectorOnly: options.projectorOnly } : {})
+    };
+    return unwrap(await api.post('/games', payload, { headers }));
   },
   async join(pin, nickname, avatar) {
     return unwrap(await api.post(`/games/${pin}/join`, { nickname, avatar }));

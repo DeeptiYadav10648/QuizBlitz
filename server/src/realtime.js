@@ -7,6 +7,7 @@ const hostBinding = z.object({ gameId: id, token: z.string().max(4096) });
 const playerBinding = z.object({ pin, playerToken: z.string().length(43) });
 const commandInput = z.object({
   playerId: id.optional(), nickname: z.string().max(30).optional(), locked: z.boolean().optional(),
+  projectorOnly: z.boolean().optional(),
   requestId: z.string().min(1).max(80).optional(), expectedStateVersion: z.number().int().nonnegative().optional()
 });
 const errorCode = error => error instanceof ApiError ? error.code :
@@ -132,6 +133,7 @@ export function bindRealtime(io, games, auth) {
         game.rename(player, nickname);
       },
       'lock-lobby': (game, { locked = true }) => game.lock(locked),
+      'projector-mode': (game, { projectorOnly = true }) => game.setProjectorOnly(projectorOnly),
       pause(game) {
         requireCondition(game.phase === 'QUESTION' && !game.paused, 409, 'INVALID_PHASE');
         game.pause('MANUAL');
