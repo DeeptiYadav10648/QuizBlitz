@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: quizblitz
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run setup && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/v1/health/ready
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: MONGO_DB
+        value: quizblitz
+      - key: TRUST_PROXY
+        value: "true"
+      - key: PROJECTOR_ONLY_QUESTIONS
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true
+      # Set your Atlas mongodb+srv:// connection string in Render
+      - key: MONGO_URI
+        sync: false
+      # AI Question Generator (Google Gemini OpenAI-compatible API)
+      - key: AI_BASE_URL
+        value: https://generativelanguage.googleapis.com/v1beta/openai
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_MODEL
+        value: gemini-3.5-flash-lite
+      # Optional: Render auto-provides RENDER_EXTERNAL_URL when CLIENT_URL is unset.
+      # Optional: Add ADMIN_EMAIL + ADMIN_PASSWORD in Render dashboard if you want a bootstrap Admin.
