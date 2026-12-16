@@ -21,6 +21,22 @@ function normalizeOrigin(value) {
   }
 }
 
+/** Logs HTTP request method, stripped path, status code, and latency without secrets. */
+function createRequestLogger(logger = console) {
+  return (req, res, next) => {
+    const startedAt = process.hrtime.bigint();
+    res.on('finish', () => {
+      const path = String(req.originalUrl || req.url || '/').split('?')[0];
+      const status = res.statusCode;
+      if (status < 400 && (path.startsWith('/api/v1/health/') || path.startsWith('/assets/'))) return;
+      const durationMs = (Number(process.hrtime.bigint() - startedAt) / 1e6).toFixed(1);
+      const level = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
+      logger[level](`[HTTP] ${req.method} ${path} ${status} ${durationMs}ms`);
+    });
+    next();
+  };
+}
+
 export function createApplication(db, config) {
   const app = express();
   const server = createServer(app);
@@ -35,11 +51,13 @@ export function createApplication(db, config) {
     maxHttpBufferSize: config.socketMaxPayload ?? 16 * 1024
   });
   const auth = createAuth(db, config.jwtSecret);
+  const logger = config.logger ?? console;
   const games = new GameService(gameRepository(db), (room, event, payload) => io.to(room).emit(event, payload), config);
-  bindRealtime(io, games, auth);
+  bindRealtime(io, games, auth, { logging: Boolean(config.realtimeLogging), logger });
   app.disable('x-powered-by');
   app.disable('etag');
   if (config.trustProxy) app.set('trust proxy', 1);
+  if (config.requestLogging) app.use(createRequestLogger(logger));
   const socketOrigin = clientOrigin?.replace(/^http/, 'ws');
   app.use(helmet({
     contentSecurityPolicy: {
