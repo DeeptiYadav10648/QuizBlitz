@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { API_BASE } from '../services/api.js';
 
-const SOCKET_URL = (import.meta.env.VITE_SOCKET_URL || API_BASE).replace(
+const SOCKET_URL = ((import.meta.env.VITE_SOCKET_URL || '').trim() || API_BASE).replace(
   /\/+$/,
   ''
 );

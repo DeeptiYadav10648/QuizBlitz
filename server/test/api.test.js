@@ -31,3 +31,41 @@ test('HTTP routing, readiness and protected REST contracts', async t => {
   assert.equal((await invalid.json()).error.code, 'VALIDATION_ERROR');
   assert.equal((await fetch(base + '/missing')).status, 404);
 });
+
+test('normalizes trailing slash in clientOrigin and supports trustProxy behind reverse proxies', async t => {
+  const db = { collection: () => ({}), async command() {} };
+  const { io, server } = createApplication(db, {
+    clientOrigin: 'https://quizblitz.example/',
+    jwtSecret: 'local-test-signing-secret-0123456789',
+    trustProxy: true
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => io.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+
+  const allowedCors = await fetch(origin + '/api/v1/health/ready', {
+    headers: { Origin: 'https://quizblitz.example' }
+  });
+  assert.equal(allowedCors.status, 200);
+  assert.equal(allowedCors.headers.get('access-control-allow-origin'), 'https://quizblitz.example');
+
+  const blockedSocket = await fetch(origin + '/socket.io/?EIO=4&transport=polling', {
+    headers: { Origin: 'https://evil.example' }
+  });
+  assert.equal(blockedSocket.status, 403);
+
+  const allowedSocket = await fetch(origin + '/socket.io/?EIO=4&transport=polling', {
+    headers: { Origin: 'https://quizblitz.example' }
+  });
+  assert.equal(allowedSocket.status, 200);
+
+  // With trustProxy: true, 4 requests from distinct forwarded client IPs do not fail or cross-limit
+  for (let i = 1; i <= 4; i++) {
+    const res = await fetch(origin + '/api/v1/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `203.0.113.${i}` },
+      body: JSON.stringify({ email: 'invalid' })
+    });
+    assert.equal(res.status, 400);
+  }
+});

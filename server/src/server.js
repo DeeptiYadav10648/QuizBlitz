@@ -5,6 +5,18 @@ import { z } from 'zod';
 import { createApplication } from './app.js';
 import { initializeStorage } from './storage.js';
 
+const behindCloudProxy = Boolean(
+  process.env.RENDER ||
+  process.env.RAILWAY_ENVIRONMENT ||
+  process.env.KOYEB_PUBLIC_DOMAIN ||
+  process.env.FLY_APP_NAME
+);
+const resolvedClientUrl =
+  process.env.CLIENT_URL?.trim() ||
+  process.env.RENDER_EXTERNAL_URL?.trim() ||
+  (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN.trim()}` : undefined) ||
+  (process.env.KOYEB_PUBLIC_DOMAIN ? `https://${process.env.KOYEB_PUBLIC_DOMAIN.trim()}` : undefined);
+
 const env = z.object({
   HOST: z.string().min(1).default('0.0.0.0'),
   SOCKET_MAX_PAYLOAD_BYTES: z.coerce.number().int().min(16 * 1024).max(1024 * 1024).default(16 * 1024),
@@ -25,8 +37,11 @@ const env = z.object({
   MAX_PLAYERS_PER_GAME: z.coerce.number().int().min(1).max(300).default(300),
   PROJECTOR_ONLY_QUESTIONS: z.enum(['true', 'false']).default('true'),
   BLOCKED_NICKNAMES: z.string().default(''),
-  TRUST_PROXY: z.enum(['true', 'false']).default('false')
-}).safeParse(process.env);
+  TRUST_PROXY: z.enum(['true', 'false']).optional()
+}).safeParse({
+  ...process.env,
+  ...(resolvedClientUrl ? { CLIENT_URL: resolvedClientUrl } : {})
+});
 if (!env.success) throw new Error('Invalid environment variables: ' + env.error.issues.map(issue => issue.path[0]).join(', '));
 const settings = env.data;
 const mongo = new MongoClient(settings.MONGO_URI, { serverSelectionTimeoutMS: 5000 });
@@ -45,7 +60,7 @@ try {
     projectorOnly: settings.PROJECTOR_ONLY_QUESTIONS === 'true',
     blockedNames: settings.BLOCKED_NICKNAMES.split(',').map(name => name.trim().toLowerCase()).filter(Boolean),
     sharedRateLimits: true,
-    trustProxy: settings.TRUST_PROXY === 'true',
+    trustProxy: settings.TRUST_PROXY ? settings.TRUST_PROXY === 'true' : behindCloudProxy,
     aiBaseUrl: settings.AI_BASE_URL.replace(/\/+$/, ''),
     aiKey: settings.AI_API_KEY,
     aiModel: settings.AI_MODEL,

@@ -1,6 +1,7 @@
 import axios from 'axios';
 
-export const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').trim();
+export const API_BASE = (rawApiUrl || (import.meta.env.DEV ? 'http://localhost:5000' : '')).replace(/\/+$/, '');
 export const TOKEN_KEY = 'qb_access_token';
 export const PLAYER_SESSION_KEY = 'qb_player_session';
 

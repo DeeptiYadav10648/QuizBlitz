@@ -12,15 +12,25 @@ import { GameService } from './game.js';
 import { bindRealtime } from './realtime.js';
 import { gameRepository } from './storage.js';
 
+function normalizeOrigin(value) {
+  if (!value) return undefined;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return String(value).trim().replace(/\/+$/, '');
+  }
+}
+
 export function createApplication(db, config) {
   const app = express();
   const server = createServer(app);
   let ready = true;
+  const clientOrigin = normalizeOrigin(config.clientOrigin);
   const io = new Server(server, {
-    cors: { origin: config.clientOrigin },
+    cors: { origin: clientOrigin },
     allowRequest: (req, callback) => {
-      const origin = req.headers.origin;
-      callback(null, !origin || origin === config.clientOrigin);
+      const origin = normalizeOrigin(req.headers.origin);
+      callback(null, !origin || origin === clientOrigin);
     },
     maxHttpBufferSize: config.socketMaxPayload ?? 16 * 1024
   });
@@ -30,7 +40,7 @@ export function createApplication(db, config) {
   app.disable('x-powered-by');
   app.disable('etag');
   if (config.trustProxy) app.set('trust proxy', 1);
-  const socketOrigin = config.clientOrigin?.replace(/^http/, 'ws');
+  const socketOrigin = clientOrigin?.replace(/^http/, 'ws');
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -41,7 +51,7 @@ export function createApplication(db, config) {
         upgradeInsecureRequests: null
       }
     }
-  }), cors({ origin: config.clientOrigin, exposedHeaders: ['ETag'] }), express.json({ limit: '512kb' }));
+  }), cors({ origin: clientOrigin, exposedHeaders: ['ETag'] }), express.json({ limit: '512kb' }));
   app.use('/api/v1', createApi({ db, auth, games, io, config, ready: () => ready }));
   app.use('/api', (_req, _res, next) => next(new ApiError(404, 'NOT_FOUND')));
   const index = config.staticDir && join(config.staticDir, 'index.html');
