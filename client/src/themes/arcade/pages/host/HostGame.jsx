@@ -36,6 +36,7 @@ import PlayerBadge from '../../components/game/PlayerBadge.jsx';
 import LiveEffects from '../../components/game/LiveEffects.jsx';
 import ArcadeMascot from '../../components/game/ArcadeMascot.jsx';
 import RoundResponses from '../../../../components/game/RoundResponses.jsx';
+import ProjectorModeToggle, { setProjectorOnlyPreference } from '../../../../components/game/ProjectorModeToggle.jsx';
 
 export default function HostGame() {
   const { gameId } = useParams();
@@ -50,6 +51,7 @@ export default function HostGame() {
     paused: false,
     pausedRemainingMs: null,
     locked: false,
+    projectorOnly: true,
     players: [],
     question: null,
     answerCount: { answered: 0, total: 0 },
@@ -80,6 +82,8 @@ export default function HostGame() {
       pausedRemainingMs:
         typeof snap.remainingMs === 'number' && snap.paused ? snap.remainingMs : null,
       locked: Boolean(snap.locked),
+      projectorOnly:
+        typeof snap.projectorOnly === 'boolean' ? snap.projectorOnly : prev.projectorOnly,
       players: snap.players ?? prev.players,
       question: snap.question ?? prev.question,
       reveal: snap.reveal ?? prev.reveal,
@@ -145,7 +149,8 @@ export default function HostGame() {
         stateVersion: s.stateVersion ?? prev.stateVersion,
         serverOffsetMs: typeof s.serverTime === 'number' ? s.serverTime - Date.now() : prev.serverOffsetMs,
         paused: s.paused ?? prev.paused,
-        locked: s.locked ?? prev.locked
+        locked: s.locked ?? prev.locked,
+        projectorOnly: typeof s.projectorOnly === 'boolean' ? s.projectorOnly : prev.projectorOnly
       }));
     };
 
@@ -342,6 +347,21 @@ export default function HostGame() {
 
             {state.phase === 'LOBBY' && (
               <>
+                <ProjectorModeToggle
+                  compact
+                  value={state.projectorOnly}
+                  onChange={async next => {
+                    const res = await runCommand('host:projector-mode', { projectorOnly: next });
+                    if (res) {
+                      setProjectorOnlyPreference(next);
+                      toast.success(
+                        next
+                          ? 'Projector-only mode ON (phones show buttons only)'
+                          : 'Questions & choices will show on player devices'
+                      );
+                    }
+                  }}
+                />
                 <Button
                   size="sm"
                   variant="secondary"

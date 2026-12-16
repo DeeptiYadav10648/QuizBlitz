@@ -15,6 +15,10 @@ import QuestionList from '../../components/builder/QuestionList.jsx';
 import QuestionEditor from '../../components/builder/QuestionEditor.jsx';
 import AIGenerateDrawer from '../../components/builder/AIGenerateDrawer.jsx';
 import QuestionPlaytest from './QuestionPlaytest.jsx';
+import ProjectorModeToggle, {
+  getProjectorOnlyPreference,
+  setProjectorOnlyPreference
+} from '../../../../components/game/ProjectorModeToggle.jsx';
 
 function makeUid() {
   return `q_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -153,6 +157,12 @@ export default function QuizBuilder() {
   const staleRevision = useRef(false);
   const titleInput = useRef(null);
   const editorPanel = useRef(null);
+  const [projectorOnly, setProjectorOnly] = useState(getProjectorOnlyPreference);
+
+  const handleProjectorToggle = next => {
+    setProjectorOnly(next);
+    setProjectorOnlyPreference(next);
+  };
 
   useEffect(() => {
     dirtyRef.current = false;
@@ -327,7 +337,7 @@ export default function QuizBuilder() {
     const savedId = await handleSave({ silent: false });
     if (!savedId) return;
     try {
-      const { gameId } = await gameService.launch(savedId, crypto.randomUUID());
+      const { gameId } = await gameService.launch(savedId, crypto.randomUUID(), { projectorOnly });
       navigate(`/host/game/${gameId}`);
     } catch (err) {
       toast.error(err.message || 'Unable to launch game');
@@ -405,6 +415,7 @@ export default function QuizBuilder() {
               <Button variant="secondary" size="sm" loading={saving} onClick={() => handleSave()}>
                 <Save className="h-4 w-4" /> Save quiz
               </Button>
+              <ProjectorModeToggle value={projectorOnly} onChange={handleProjectorToggle} compact />
               <Button size="sm" disabled={saving} onClick={handleLaunchNow}>
                 <Play className="h-4 w-4" /> Host Live
               </Button>
