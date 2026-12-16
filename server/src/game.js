@@ -127,20 +127,21 @@ class LiveGame {
   host(event, payload) { this.emit(rooms.host(this.id), event, payload); }
   personal(player, event, payload) { this.emit(rooms.player(player.playerId), event, payload); }
 
-  async join(rawName) {
+  async join(rawName, avatar) {
     requireCondition(this.phase === 'LOBBY' && !this.locked && !this.finishing, 409, 'LOBBY_LOCKED');
     requireCondition(this.players.size < this.config.maxPlayers, 409, 'GAME_FULL');
     const name = this.checkName(rawName);
     const playerToken = token();
     const playerId = randomUUID();
     const player = {
-      playerId, nickname: name, tokenHash: digest(playerToken), score: 0, streak: 0,
+      playerId, nickname: name, avatar, tokenHash: digest(playerToken), score: 0, streak: 0,
       responseMs: 0, sockets: new Set(), answers: new Map(), joinedAt: Date.now(), pending: true
     };
     this.players.set(playerId, player);
     this.names.set(normalize(name), playerId);
     const operation = this.repository.join({
       _id: playerId, gameId: this.id, nickname: name, nicknameKey: normalize(name),
+      ...(avatar && { avatar }),
       tokenHash: player.tokenHash, score: 0, streak: 0, connected: false, kicked: false,
       joinedAt: new Date(player.joinedAt)
     });
@@ -235,12 +236,24 @@ class LiveGame {
     return { answered, total };
   }
 
+  rosterView() {
+    return [...this.players.values()].filter(p => !p.pending && !p.kicked).map(p => ({
+      playerId: p.playerId, nickname: p.nickname, connected: p.sockets.size > 0, ...(p.avatar && { avatar: p.avatar })
+    }));
+  }
+
+  lobbyRoom(roster = this.rosterView()) {
+    const present = roster.filter(p => p.connected);
+    return { total: present.length, players: present.slice(0, 12) };
+  }
+
   roster() {
     if (this.rosterTimer) return;
     this.rosterTimer = setTimeout(() => {
       this.rosterTimer = undefined;
-      this.host('lobby:players', [...this.players.values()].filter(p => !p.pending && !p.kicked)
-        .map(p => ({ playerId: p.playerId, nickname: p.nickname, connected: p.sockets.size > 0 })));
+      const roster = this.rosterView();
+      this.host('lobby:players', roster);
+      if (this.phase === 'LOBBY') this.emit(rooms.players(this.id), 'lobby:room', this.lobbyRoom(roster));
     }, 500);
   }
 
@@ -261,12 +274,12 @@ class LiveGame {
     if (player) {
       const answer = player.answers.get(this.index);
       Object.assign(state, { score: player.score, streak: player.streak, submitted: Boolean(answer) });
+      state.identity = { nickname: player.nickname, avatar: player.avatar };
+      if (this.phase === 'LOBBY') state.lobby = this.lobbyRoom();
       if (this.phase !== 'QUESTION' && answer) state.result = this.result(player, answer);
       if (this.phase === 'PODIUM') state.final = this.finalRank(player);
     } else {
-      state.players = [...this.players.values()].filter(p => !p.pending && !p.kicked).map(p => ({
-        playerId: p.playerId, nickname: p.nickname, connected: p.sockets.size > 0
-      }));
+      state.players = this.rosterView();
       state.playerCount = state.players.length;
       state.answerCount = this.answerCount();
     }
@@ -398,7 +411,7 @@ class LiveGame {
       Number(Boolean(a.kicked)) - Number(Boolean(b.kicked)) || b.score - a.score ||
       a.responseMs - b.responseMs || a.joinedAt - b.joinedAt
     ).map((p, i) => ({ playerId: p.playerId, rank: i + 1, score: p.score, streak: p.streak,
-      nickname: p.nickname, kicked: Boolean(p.kicked) }));
+      nickname: p.nickname, avatar: p.avatar, kicked: Boolean(p.kicked) }));
   }
 
   result(player, answer) {
@@ -472,7 +485,7 @@ class LiveGame {
     const previous = this.previousRanks ?? new Map();
     const ranking = this.ranking().filter(p => !p.kicked);
     this.previousRanks = new Map(ranking.map(p => [p.playerId, p.rank]));
-    this.top = ranking.slice(0, 5).map(p => ({ nickname: p.nickname, score: p.score,
+    this.top = ranking.slice(0, 5).map(p => ({ nickname: p.nickname, avatar: p.avatar, score: p.score,
       rank: p.rank, rankDelta: (previous.get(p.playerId) ?? p.rank) - p.rank }));
     this.setPhase('LEADERBOARD');
     this.game('leaderboard', this.top);
@@ -486,7 +499,7 @@ class LiveGame {
 
   podium() {
     this.top = this.ranking().filter(p => !p.kicked).slice(0, 3)
-      .map(({ rank, score, nickname }) => ({ rank, score, nickname }));
+      .map(({ rank, score, nickname, avatar }) => ({ rank, score, nickname, avatar }));
     this.setPhase('PODIUM');
     this.game('game:podium', this.top);
     for (const player of this.players.values()) {

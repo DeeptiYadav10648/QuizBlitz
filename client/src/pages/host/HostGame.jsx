@@ -421,19 +421,20 @@ export default function HostGame() {
                   Waiting for players to scan the QR code or enter the PIN...
                 </div>
               ) : (
-                <div className="grid max-h-[55vh] grid-cols-1 gap-2.5 overflow-y-auto sm:grid-cols-2">
-                  {state.players.map(p => (
+                <div className="qb-lobby-bubbles">
+                  {state.players.map((p, index) => (
                     <div
                       key={p.playerId}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-white/10 px-3.5 py-2.5"
+                      className="qb-lobby-bubble"
+                      style={{ '--bubble-delay': `-${(index % 7) * 0.62}s` }}
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex flex-col items-center gap-1 min-w-0 w-full">
                         <span
                           className={`h-2.5 w-2.5 shrink-0 rounded-full ${
                             p.connected ? 'bg-emerald-400' : 'bg-slate-500'
                           }`}
                         />
-                        <span className="truncate font-semibold text-white">{p.nickname}</span>
+                        <span className="qb-lobby-name" title={p.nickname}>{p.nickname}</span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button

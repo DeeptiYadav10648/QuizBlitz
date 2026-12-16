@@ -1,0 +1,35 @@
+.qb-theme-picker {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 0.2rem;
+  padding: 0.25rem;
+  border: 1px solid #64678a;
+  border-radius: 0.75rem;
+  background: #17192b;
+  box-shadow: 0 4px 15px #0005;
+}
+
+.qb-theme-picker button {
+  min-height: 2rem;
+  padding: 0 0.45rem;
+  border-radius: 0.5rem;
+  color: #e2e4f4;
+  font: 600 0.8rem system-ui, sans-serif;
+}
+
+.qb-theme-picker button[aria-pressed='true'] {
+  background: #e7defd;
+  color: #221642;
+}
+
+.qb-theme-picker button:focus-visible {
+  outline: 2px solid #8ebdff;
+  outline-offset: 2px;
+}
+
+@media (max-width: 520px) {
+  .qb-theme-picker { gap: 0; padding: 0.125rem; }
+  .qb-theme-picker button { font-size: 0.7rem; padding-inline: 0.3rem; }
+  .landing-header-inner { flex-wrap: wrap; padding-block: 0.6rem; }
+  .landing-nav { margin-left: auto; }
+}

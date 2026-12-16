@@ -3,7 +3,7 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import { z } from 'zod';
-import { ApiError, id, nickname, pin, quiz, requireCondition } from './contracts.js';
+import { ApiError, avatarChoice, id, nickname, pin, quiz, requireCondition } from './contracts.js';
 import { userView } from './auth.js';
 import { generateDrafts, regenerateDraft, uploadImage } from './integrations.js';
 import { mongoRateLimitStore } from './rate-limit.js';
@@ -219,7 +219,7 @@ export function createApi({ db, games, auth, io, config, ready }) {
   });
   api.post('/games/:pin/join', joinLimit, async (req, res) => {
     const game = games.byPin(pin.parse(req.params.pin));
-    success(res, await game.join(nickname.parse(req.body?.nickname)), 201);
+    success(res, await game.join(nickname.parse(req.body?.nickname), avatarChoice.parse(req.body?.avatar)), 201);
   });
   api.get('/games', host, async (req, res) => {
     const q = pagination.parse(req.query);

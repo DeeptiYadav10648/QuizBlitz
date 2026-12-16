@@ -1,3 +1,4 @@
+import { ThemePicker } from '../themes/ThemePicker.jsx';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -226,6 +227,7 @@ export default function Landing() {
             </div>
 
             <div className="flex items-center gap-3">
+              <ThemePicker />
               <Link
                 to="/login"
                 className="rounded-xl border border-violet-300/30 bg-[#16103C]/85 px-4 py-2 text-sm font-semibold text-white transition hover:border-violet-300/55 hover:bg-white/10 sm:px-5"

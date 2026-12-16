@@ -19,6 +19,7 @@ export const digest = value => createHash('sha256').update(value).digest('hex');
 export const id = z.string().uuid();
 export const pin = z.string().regex(/^\d{6}$/);
 export const nickname = z.string().trim().min(2).max(15).regex(/^[\p{L}\p{N} _-]+$/u);
+export const avatarChoice = z.enum(['bolt', 'comet', 'orbit', 'ghost']).optional();
 export const normalize = value => value.trim().toLowerCase().replace(/\s+/g, ' ');
 const image = z.url({ protocol: /^https?$/ });
 export const questionType = z.enum(['MCQ', 'MULTI', 'TRUE_FALSE', 'TYPE_ANSWER', 'POLL']);
