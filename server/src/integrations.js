@@ -33,6 +33,56 @@ function parseAiContent(content) {
   }
 }
 
+function normalizeDraftCandidate(candidate) {
+  if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) return candidate;
+  const raw = { ...candidate };
+  if (raw.imageUrl === null || raw.imageUrl === '') delete raw.imageUrl;
+  if (raw.acceptedAnswers === null) raw.acceptedAnswers = [];
+  if (raw.options === null) raw.options = [];
+  if (Array.isArray(raw.options)) {
+    raw.options = raw.options.map((opt, idx) =>
+      opt && typeof opt === 'object'
+        ? {
+            ...opt,
+            id: opt.id != null && String(opt.id).trim() ? String(opt.id) : `opt_${idx + 1}`,
+            isCorrect: Boolean(opt.isCorrect)
+          }
+        : opt
+    );
+  }
+  const timeNum = Number(raw.timeLimitSec);
+  raw.timeLimitSec = Number.isFinite(timeNum) ? Math.max(5, Math.min(120, Math.round(timeNum))) : 30;
+  if (raw.type === 'POLL') raw.pointsMultiplier = 0;
+  else if (raw.pointsMultiplier === undefined || raw.pointsMultiplier === null) raw.pointsMultiplier = 1;
+  else {
+    const mult = Number(raw.pointsMultiplier);
+    if ([0, 1, 2].includes(mult)) raw.pointsMultiplier = mult;
+  }
+  return raw;
+}
+
+function isPdfUpload(file) {
+  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length < 5) return false;
+  const mime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+  const validMime = mime === 'application/pdf' || mime === 'application/x-pdf' ||
+    (mime === 'application/octet-stream' && /\.pdf$/i.test(file.originalname || ''));
+  return validMime && file.buffer.subarray(0, 1024).includes('%PDF-');
+}
+
+async function extractPdfText(buffer) {
+  const { PDFParse } = await import('pdf-parse');
+  const parser = new PDFParse({ data: buffer });
+  try {
+    const parsed = await parser.getText({ first: 40, pageJoiner: '' });
+    return parsed.text.trim().slice(0, 12000);
+  } catch (error) {
+    console.error('[AI] PDF parse failed:', error?.message ?? 'Unknown error');
+    throw new ApiError(422, 'PDF_UNREADABLE');
+  } finally {
+    await parser.destroy().catch(() => {});
+  }
+}
+
 function usableDrafts(raw, input) {
   requireCondition(Array.isArray(raw) && raw.length, 422, 'AI_INVALID_OUTPUT',
     'The AI did not return any questions');
@@ -40,7 +90,7 @@ function usableDrafts(raw, input) {
   const rejected = [];
   for (const candidate of raw) {
     if (drafts.length >= input.count) break;
-    const result = question.safeParse(candidate);
+    const result = question.safeParse(normalizeDraftCandidate(candidate));
     if (!result.success) {
       rejected.push(result.error.issues[0]?.message ?? 'invalid question');
       continue;
@@ -57,13 +107,13 @@ function usableDrafts(raw, input) {
 }
 
 async function requestDrafts(config, input) {
-  const signal = AbortSignal.timeout(45000);
+  const signal = AbortSignal.timeout(55000);
   if (!config.aiFallbackModel || config.aiFallbackModel === config.aiModel) {
     return requestWithModel(config, input, config.aiModel, signal);
   }
   try {
     return await requestWithModel(config, input, config.aiModel,
-      AbortSignal.any([signal, AbortSignal.timeout(24000)]));
+      AbortSignal.any([signal, AbortSignal.timeout(28000)]));
   } catch (error) {
     if (signal.aborted || !['AI_TIMEOUT', 'AI_CONNECTION_FAILED', 'AI_MODEL_UNAVAILABLE',
       'AI_GENERATION_FAILED', 'AI_RATE_LIMITED'].includes(error.code)) throw error;
@@ -118,6 +168,7 @@ async function requestWithModel(config, input, model, signal) {
     const providerError = await response.json?.().catch(() => ({}));
     const code = providerError?.error?.code;
     const reason = providerError?.error?.details?.find(entry => entry.reason)?.reason;
+    console.error('[AI] Provider HTTP error:', response.status, code ?? reason ?? providerError?.error?.message ?? '');
     if (['credit_balance_exhausted', 'insufficient_quota', 'billing_hard_limit_reached'].includes(code)) {
       throw new ApiError(429, 'AI_QUOTA_EXHAUSTED', 'The AI project has no available API credits. Check provider billing.');
     }
@@ -132,7 +183,8 @@ async function requestWithModel(config, input, model, signal) {
   }
   const payload = await response.json();
   const parsed = parseAiContent(payload?.choices?.[0]?.message?.content);
-  const { drafts, rejected } = usableDrafts(parsed.questions, input);
+  const rawQuestions = Array.isArray(parsed) ? parsed : parsed?.questions ?? parsed?.draftQuestions;
+  const { drafts, rejected } = usableDrafts(rawQuestions, input);
   return { drafts, rejected, tokensUsed: payload.usage?.total_tokens ?? 0 };
 }
 
@@ -153,19 +205,9 @@ export async function generateDrafts(db, hostId, body, file, config) {
   try {
     let source = input.topic;
     if (file) {
-      requireCondition(file.mimetype === 'application/pdf' && file.buffer.subarray(0, 5).toString() === '%PDF-',
-        415, 'UNSUPPORTED_MEDIA');
-      const { PDFParse } = await import('pdf-parse');
-      const parser = new PDFParse({ data: file.buffer });
-      try {
-        const parsed = await parser.getText({ first: 40 });
-        source = parsed.text.trim().slice(0, 12000);
-      } catch {
-        throw new ApiError(422, 'PDF_UNREADABLE');
-      } finally {
-        await parser.destroy();
-      }
-      requireCondition(source.length >= 20, 422, 'PDF_NO_TEXT');
+      requireCondition(isPdfUpload(file), 415, 'UNSUPPORTED_MEDIA');
+      source = await extractPdfText(file.buffer);
+      requireCondition(source.replace(/\s+/g, ' ').trim().length >= 20, 422, 'PDF_NO_TEXT');
     }
     await collection.updateOne({ _id: jobId }, { $set: { sourceText: source } });
     const result = await requestDrafts(config, {
@@ -180,6 +222,7 @@ export async function generateDrafts(db, hostId, body, file, config) {
       returnedCount: result.drafts.length, partial: result.drafts.length < input.count };
   } catch (error) {
     const failure = error instanceof ApiError ? error : new ApiError(502, 'AI_GENERATION_FAILED');
+    console.error('[AI] Draft generation failed:', failure.code, error?.message ?? failure.message);
     await collection.updateOne({ _id: jobId }, { $set: { status: 'FAILED', error: failure.code,
       errorMessage: failure.message, completedAt: new Date() } });
     throw failure;

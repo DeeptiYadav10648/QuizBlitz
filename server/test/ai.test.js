@@ -270,3 +270,75 @@ test('retries twice on repeated transient upstream failures', async t => {
   assert.equal(calls, 3);
   assert.equal(result.returnedCount, 1);
 });
+
+function buildTestPdf(pageTexts) {
+  const objects = [];
+  const kids = [];
+  const pageCount = pageTexts.length;
+  const fontId = 3 + pageCount * 2;
+  pageTexts.forEach((text, idx) => {
+    const pageId = 3 + idx * 2;
+    const contentId = pageId + 1;
+    kids.push(`${pageId} 0 R`);
+    const escaped = text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
+    const stream = `BT /F1 12 Tf 72 720 Td (${escaped}) Tj ET`;
+    objects[pageId] = `${pageId} 0 obj<</Type/Page/MediaBox[0 0 612 792]/Parent 2 0 R/Resources<</Font<</F1 ${fontId} 0 R>>>>/Contents ${contentId} 0 R>>endobj`;
+    objects[contentId] = `${contentId} 0 obj<</Length ${stream.length}>>stream\n${stream}\nendstream\nendobj`;
+  });
+  objects[1] = '1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj';
+  objects[2] = `2 0 obj<</Type/Pages/Count ${pageCount}/Kids[${kids.join(' ')}]>>endobj`;
+  objects[fontId] = `${fontId} 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj`;
+  let body = '%PDF-1.4\n';
+  const offsets = [0];
+  for (let i = 1; i <= fontId; i++) {
+    offsets[i] = Buffer.byteLength(body);
+    body += objects[i] + '\n';
+  }
+  const xrefPos = Buffer.byteLength(body);
+  body += `xref\n0 ${fontId + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= fontId; i++) {
+    body += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  }
+  body += `trailer<</Size ${fontId + 1}/Root 1 0 R>>\nstartxref\n${xrefPos}\n%%EOF`;
+  return Buffer.from(body);
+}
+
+test('rejects multi-page PDFs with no selectable text as PDF_NO_TEXT before calling provider', async t => {
+  const db = createFakeDb();
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => response([draft]));
+  const blankPdf = buildTestPdf(['', '', '', '']);
+
+  await assert.rejects(
+    () => generateDrafts(db, 'host-1', { count: 1, types: ['MCQ'] },
+      { mimetype: 'application/pdf', originalname: 'scan.pdf', buffer: blankPdf }, config),
+    error => error.code === 'PDF_NO_TEXT' && error.status === 422
+  );
+  assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('extracts PDF text across application/x-pdf and normalizes harmless LLM output quirks', async t => {
+  const db = createFakeDb();
+  const quirkyDraft = {
+    type: 'MCQ',
+    text: 'What causes mutual exclusion?',
+    imageUrl: null,
+    options: [
+      { text: 'Non-shareable resource', isCorrect: true },
+      { text: 'Preemptive scheduling', isCorrect: false }
+    ],
+    acceptedAnswers: null,
+    timeLimitSec: 999
+  };
+  t.mock.method(globalThis, 'fetch', async () => response([quirkyDraft]));
+  const pdfWithBom = Buffer.concat([
+    Buffer.from('\uFEFF'),
+    buildTestPdf(['Operating system deadlocks require mutual exclusion and circular wait conditions.'])
+  ]);
+
+  const result = await generateDrafts(db, 'host-1', { count: 1, types: ['MCQ'] },
+    { mimetype: 'application/x-pdf', originalname: 'notes.pdf', buffer: pdfWithBom }, config);
+  assert.equal(result.returnedCount, 1);
+  assert.equal(result.draftQuestions[0].options[0].id, 'opt_1');
+  assert.equal(result.draftQuestions[0].timeLimitSec, 120);
+  assert.equal(result.draftQuestions[0].pointsMultiplier, 1);
+});

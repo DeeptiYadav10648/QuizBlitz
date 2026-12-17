@@ -38,7 +38,7 @@ export const quizService = {
     formData.append('count', String(count));
     formData.append('types', JSON.stringify(types));
     formData.append('difficulty', difficulty);
-    return unwrap(await api.post('/ai/generate', formData, { timeout: 60000 }));
+    return unwrap(await api.post('/ai/generate', formData, { timeout: 75000 }));
   },
   async listAIJobs(params = {}) {
     return unwrap(await api.get('/ai/jobs', { params }));
@@ -50,7 +50,7 @@ export const quizService = {
     return unwrap(await api.post(`/ai/jobs/${jobId}/regenerate`, {
       questionIndex,
       ...(type ? { type } : {})
-    }, { timeout: 60000 }));
+    }, { timeout: 75000 }));
   },
   async listLibrary(params = {}) {
     return unwrap(await api.get('/library', { params }));
