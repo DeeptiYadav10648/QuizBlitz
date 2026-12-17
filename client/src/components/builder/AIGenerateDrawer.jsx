@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, FileText, RefreshCw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { quizService } from '../../services/quizService.js';
+import { formatAiError, validatePdfFile } from '../../utils/aiDrawerHelpers.js';
 import Button from '../common/Button.jsx';
 import Badge from '../common/Badge.jsx';
 
@@ -64,6 +65,20 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
     );
   };
 
+  const handlePdfSelect = e => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    const validationError = validatePdfFile(file);
+    if (validationError) {
+      setPdfFile(null);
+      setError(validationError);
+      return;
+    }
+    setError('');
+    setPdfFile(file);
+  };
+
   const handleGenerate = async e => {
     e.preventDefault();
     setError('');
@@ -71,9 +86,12 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
       setError('Enter a topic or source notes.');
       return;
     }
-    if (sourceTab === 'PDF' && !pdfFile) {
-      setError('Choose a text-based PDF file (max 10 MB).');
-      return;
+    if (sourceTab === 'PDF') {
+      const pdfError = validatePdfFile(pdfFile);
+      if (pdfError) {
+        setError(pdfError);
+        return;
+      }
     }
 
     setGenerating(true);
@@ -98,17 +116,7 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
         toast.success(`Generated ${data.draftQuestions?.length || 0} draft questions!`);
       }
     } catch (err) {
-      const friendly = {
-        AI_UNAVAILABLE: 'AI credentials (AI_API_KEY / AI_MODEL) are not configured on the server.',
-        PDF_NO_TEXT: 'No extractable text found in that PDF (scanned PDFs are unsupported).',
-        PDF_UNREADABLE: 'Could not read this PDF file.',
-        AI_INVALID_OUTPUT: 'AI returned drafts that failed validation. Try fewer questions or different types.',
-        AI_QUOTA_EXHAUSTED: 'The AI project has no available credits. Check provider billing.',
-        AI_RATE_LIMITED: 'The AI provider rate limit was reached. Try again shortly.',
-        AI_TIMEOUT: 'The AI provider timed out. Try requesting fewer questions.',
-        AI_GENERATION_FAILED: 'The AI provider could not generate questions. Try again.'
-      };
-      const msg = friendly[err.code] || err.message;
+      const msg = formatAiError(err, 'generate');
       setError(msg);
       toast.error(msg);
     } finally {
@@ -147,15 +155,7 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
       );
       toast.success('Question regenerated');
     } catch (err) {
-      const friendly = {
-        AI_JOB_NOT_READY: 'This draft can no longer be regenerated. Generate a new set.',
-        AI_INVALID_OUTPUT: 'The AI replacement failed validation. Try again.',
-        AI_QUOTA_EXHAUSTED: 'The AI project has no available credits. Check provider billing.',
-        AI_RATE_LIMITED: 'The AI provider rate limit was reached. Try again shortly.',
-        AI_TIMEOUT: 'The AI provider timed out while regenerating this question. Try again.',
-        AI_GENERATION_FAILED: 'The AI provider could not regenerate this question. Try again.'
-      };
-      toast.error(friendly[err.code] || err.message || 'Could not regenerate question');
+      toast.error(formatAiError(err, 'regenerate'));
     } finally {
       setRegeneratingId(null);
     }
@@ -211,7 +211,10 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setSourceTab(tab)}
+                  onClick={() => {
+                    setSourceTab(tab);
+                    setError('');
+                  }}
                   className={`rounded-lg py-2 text-xs font-bold transition ${
                     sourceTab === tab
                       ? 'bg-violet-600 text-white shadow'
@@ -236,16 +239,18 @@ export default function AIGenerateDrawer({ open, onClose, onApproveQuestions }) 
               <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-violet-400/40 bg-[#0F0A2D]/70 p-6 text-center hover:bg-white/5">
                 <Upload className="h-7 w-7 text-violet-300" />
                 <span className="text-sm font-semibold text-white">
-                  {pdfFile ? pdfFile.name : 'Click to upload a PDF (max 10 MB)'}
+                  {pdfFile
+                    ? `${pdfFile.name} (${(pdfFile.size / 1024 / 1024).toFixed(2)} MB)`
+                    : 'Click to upload a PDF (max 10 MB)'}
                 </span>
                 <span className="text-xs text-slate-400">
                   Server extracts up to 12,000 characters of text
                 </span>
                 <input
                   type="file"
-                  accept="application/pdf"
+                  accept=".pdf,application/pdf"
                   className="hidden"
-                  onChange={e => setPdfFile(e.target.files?.[0] || null)}
+                  onChange={handlePdfSelect}
                 />
               </label>
             )}

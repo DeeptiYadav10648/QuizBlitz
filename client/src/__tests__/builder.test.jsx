@@ -196,4 +196,38 @@ describe('Team B builder components', () => {
       );
     });
   });
+
+  it('validates oversized PDFs and uploads valid PDFs via generateAI', async () => {
+    quizService.generateAI.mockResolvedValueOnce({
+      jobId: 'job-pdf',
+      draftQuestions: [{ ...mcq, text: 'Generated from PDF?' }],
+      requestedCount: 1,
+      returnedCount: 1,
+      partial: false
+    });
+
+    const { container } = render(
+      <AIGenerateDrawer open onClose={vi.fn()} onApproveQuestions={vi.fn()} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /upload pdf/i }));
+
+    const fileInput = container.querySelector('input[type="file"]');
+    const hugePdf = new File([new Uint8Array(11 * 1024 * 1024)], 'huge.pdf', {
+      type: 'application/pdf'
+    });
+    fireEvent.change(fileInput, { target: { files: [hugePdf] } });
+    expect(await screen.findByText('PDF must be 10 MB or smaller.')).toBeInTheDocument();
+    expect(quizService.generateAI).not.toHaveBeenCalled();
+
+    const validPdf = new File(['%PDF-1.4\nhello world'], 'notes.pdf', {
+      type: 'application/pdf'
+    });
+    fireEvent.change(fileInput, { target: { files: [validPdf] } });
+    fireEvent.click(screen.getByRole('button', { name: /generate drafts/i }));
+
+    expect(await screen.findByText('Generated from PDF?')).toBeInTheDocument();
+    expect(quizService.generateAI).toHaveBeenCalledWith(
+      expect.objectContaining({ pdfFile: validPdf, topic: undefined })
+    );
+  });
 });
